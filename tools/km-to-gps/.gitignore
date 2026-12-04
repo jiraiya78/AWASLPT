@@ -1,0 +1,4 @@
+# Downloaded OSM / OSRM / Nominatim responses
+cache/
+# Generated results (re-run the script to rebuild)
+out/

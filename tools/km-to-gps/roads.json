@@ -1,0 +1,94 @@
+{
+  "_comment": [
+    "Road definitions for km-to-gps.mjs.",
+    "match: regex tested against the list's road text (case-insensitive); states narrows it (PLUS is E1 north of KL, E2 south).",
+    "osmRef: regex for the OSM 'ref' tag of the road's ways; KM markers within 60 m of those ways become anchors.",
+    "ends.lowKm / ends.highKm: rough points beyond each end of the road, only used to extrapolate past the last anchor.",
+    "anchors: extra known {km, lat, lng, dir?} points (dir = increasing | decreasing carriageway if known).",
+    "wiki: English Wikipedia page whose Interchange/Junction list KM rows are matched to OSM exits, toll plazas and R&Rs as extra anchors.",
+    "towards: optional overrides, e.g. {\"Kuala Lumpur\": \"decreasing\"}; otherwise worked out from the anchors."
+  ],
+  "roads": {
+    "E1": {
+      "wiki": "North–South Expressway Northern Route",
+      "label": "PLUS E1",
+      "name": "North–South Expressway Northern Route (E1)",
+      "match": "^PLUS\\b",
+      "states": ["Perlis", "Kedah", "Penang", "Pulau Pinang", "Perak", "Selangor", "Kuala Lumpur"],
+      "osmRef": "E1",
+      "ends": { "lowKm": [6.505, 100.418], "highKm": [3.168, 101.668] },
+      "anchors": []
+    },
+    "E2": {
+      "wiki": "North–South Expressway Southern Route",
+      "label": "PLUS E2",
+      "name": "North–South Expressway Southern Route (E2)",
+      "match": "^PLUS\\b",
+      "states": ["Johor", "Melaka", "Malacca", "Negeri Sembilan"],
+      "osmRef": "E2",
+      "ends": { "lowKm": [1.485, 103.740], "highKm": [3.060, 101.705] },
+      "anchors": []
+    },
+    "E35": {
+      "wiki": "Guthrie Corridor Expressway",
+      "label": "GCE E35",
+      "name": "Guthrie Corridor Expressway (E35)",
+      "match": "Guthrie|\\bGCE\\b",
+      "osmRef": "E35",
+      "ends": { "lowKm": [3.085, 101.530], "highKm": [3.330, 101.575] },
+      "anchors": []
+    },
+    "E6": {
+      "wiki": "North–South Expressway Central Link",
+      "label": "ELITE E6",
+      "name": "North–South Expressway Central Link (ELITE, E6)",
+      "match": "\\bELITE\\b",
+      "osmRef": "E6",
+      "ends": { "lowKm": [3.045, 101.480], "highKm": [2.800, 101.800] },
+      "anchors": []
+    },
+    "E21": {
+      "wiki": "Kajang–Seremban Highway",
+      "label": "LEKAS E21",
+      "name": "Kajang–Seremban Highway (LEKAS, E21)",
+      "match": "\\bLEKAS\\b",
+      "osmRef": "E21",
+      "ends": { "lowKm": [2.985, 101.790], "highKm": [2.700, 101.935] },
+      "anchors": []
+    },
+    "E8": {
+      "wiki": "East Coast Expressway",
+      "label": "LPT E8",
+      "name": "East Coast Expressway (LPT1/LPT2, E8)",
+      "match": "\\bLPT\\s*[12]?\\b|East Coast Expressway",
+      "osmRef": "E8",
+      "ends": { "lowKm": [3.420, 101.980], "highKm": [5.260, 103.070] },
+      "anchors": [
+        { "km": 145.0, "lat": 3.5692182, "lng": 102.5581691, "dir": "decreasing", "source": "app seed" },
+        { "km": 194.1, "lat": 3.7236342, "lng": 102.9254174, "dir": "decreasing", "source": "app seed" },
+        { "km": 256.1, "lat": 3.9889793, "lng": 103.3027028, "dir": "decreasing", "source": "app seed" },
+        { "km": 288.6, "lat": 4.2593019, "lng": 103.3083282, "dir": "increasing", "source": "app seed" },
+        { "km": 341.1, "lat": 4.6724772, "lng": 103.3297374, "dir": "increasing", "source": "app seed" },
+        { "km": 381.0, "lat": 4.9235458, "lng": 103.1371781, "dir": "increasing", "source": "app seed" }
+      ]
+    },
+    "FT1": {
+      "wiki": "Malaysia Federal Route 1",
+      "label": "FT1",
+      "name": "Federal Route 1",
+      "match": "Jalan Ipoh\\s*[–-]\\s*Kuala Lumpur|\\bFT\\s?1\\b",
+      "osmRef": "(FT ?)?1",
+      "ends": { "lowKm": [1.465, 103.765], "highKm": [6.500, 100.420] },
+      "anchors": []
+    },
+    "FT8": {
+      "wiki": "Malaysia Federal Route 8",
+      "label": "FT8",
+      "name": "Federal Route 8 (Bentong–Kota Bharu)",
+      "match": "Gua Musang\\s*[–-]\\s*Kuala Krai|\\bFT\\s?8\\b",
+      "osmRef": "(FT ?)?8",
+      "ends": { "lowKm": [3.520, 101.910], "highKm": [6.120, 102.240] },
+      "anchors": []
+    }
+  }
+}
