@@ -40,6 +40,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
       # ubuntu-latest already has the Android SDK (ANDROID_HOME); Gradle fetches missing platforms
       - name: Install and copy web app into the Android project
