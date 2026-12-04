@@ -14,8 +14,9 @@ android {
         applicationId "io.github.jiraiya78.awasalert"
         minSdkVersion rootProject.ext.minSdkVersion
         // CI passes the build number so each APK installs over the previous one
-        versionCode (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
-        versionName "1.0." + (System.getenv("APP_VERSION_CODE") ?: "0")
+        def buildNo = System.getenv("APP_VERSION_CODE") ?: "1"
+        versionCode = buildNo as Integer
+        versionName = "1.0." + buildNo
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
