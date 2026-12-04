@@ -15,6 +15,79 @@ const BgGeo = plugin("BackgroundGeolocation");
 const Tts = plugin("TextToSpeech");
 const AppP = plugin("App");
 const Notes = plugin("LocalNotifications");
+const Geo = plugin("Geolocation");
+
+/** What happened with GPS, for the help sheet (so problems can be reported). */
+export const nativeDiag = {
+  plugins: isNative ? ["BackgroundGeolocation", "Geolocation", "TextToSpeech", "App", "LocalNotifications"]
+    .filter((n) => Cap?.isPluginAvailable?.(n)) : [],
+  permission: "unknown",
+  watcher: "not started",
+  fixes: 0,
+  lastError: "",
+};
+
+function classifyPermission(s) {
+  if (s?.location === "granted") return "granted";
+  if (s?.coarseLocation === "granted") return "approximate"; // Android 12+: precise location switched off
+  if (s?.location === "denied") return "denied";
+  return "prompt";
+}
+
+function classifyError(err) {
+  const msg = err?.message || String(err || "");
+  if (/not enabled|disabled|services/i.test(msg)) return { state: "services-off", detail: msg };
+  return { state: "error", detail: msg };
+}
+
+/**
+ * Location permission + phone Location switch.
+ * @returns {Promise<{state:"granted"|"approximate"|"denied"|"prompt"|"services-off"|"error"|"unsupported", detail?:string}>}
+ */
+export async function locationStatus() {
+  if (!Geo) return { state: "unsupported" };
+  try {
+    const res = { state: classifyPermission(await Geo.checkPermissions()) };
+    nativeDiag.permission = res.state;
+    return res;
+  } catch (err) {
+    const res = classifyError(err);
+    nativeDiag.permission = res.state;
+    return res;
+  }
+}
+
+/** Show Android's location permission dialog (if it can still be shown). */
+export async function requestLocation() {
+  if (!Geo) return { state: "unsupported" };
+  try {
+    const res = { state: classifyPermission(await Geo.requestPermissions({ permissions: ["location"] })) };
+    nativeDiag.permission = res.state;
+    return res;
+  } catch (err) {
+    const res = classifyError(err);
+    nativeDiag.permission = res.state;
+    return res;
+  }
+}
+
+/** One-shot position (used when the background watcher stays silent). */
+export async function nativeCurrentPosition() {
+  const p = await Geo.getCurrentPosition({ enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
+  return {
+    lat: p.coords.latitude,
+    lng: p.coords.longitude,
+    t: p.timestamp || Date.now(),
+    accuracy: p.coords.accuracy,
+    heading: typeof p.coords.heading === "number" ? p.coords.heading : null,
+    speed: typeof p.coords.speed === "number" ? p.coords.speed : null,
+  };
+}
+
+/** Called when the app comes back to the front (e.g. after the user changed settings). */
+export function onAppResume(cb) {
+  AppP?.addListener?.("resume", cb);
+}
 
 /**
  * Start background-capable GPS.
@@ -34,10 +107,12 @@ export async function startNativeWatch(onFix, onError) {
     },
     (loc, err) => {
       if (err) {
+        nativeDiag.lastError = `${err.code || ""} ${err.message || ""}`.trim();
         onError(err);
         return;
       }
       if (!loc) return;
+      nativeDiag.fixes += 1;
       onFix({
         lat: loc.latitude,
         lng: loc.longitude,
@@ -54,6 +129,7 @@ export function stopNativeWatch(id) {
   if (BgGeo && id) BgGeo.removeWatcher({ id }).catch(() => {});
 }
 
+/** Opens this app's page in Android Settings (permissions live there). */
 export function openNativeSettings() {
   BgGeo?.openSettings().catch(() => {});
 }

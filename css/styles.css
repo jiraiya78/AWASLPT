@@ -994,6 +994,9 @@ body {
 }
 .onboard-art .ico { width: 34px; height: 34px; }
 .onboard-art.red { background: rgba(225, 29, 72, 0.18); color: #fb7185; }
+.diag { margin-top: 10px; font-size: 0.82rem; color: var(--muted, #94a3b8); }
+.diag summary { cursor: pointer; }
+.diag pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; padding: 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.3); font-size: 0.78rem; }
 html.native .web-only { display: none !important; }
 html:not(.native) .app-only { display: none !important; }
 .kbd-ico { display: inline-grid; place-items: center; width: 1.6em; height: 1.4em; vertical-align: -0.35em; border: 1px solid var(--line); border-radius: 6px; background: rgba(18, 26, 43, 0.9); }
