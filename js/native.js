@@ -24,7 +24,7 @@ export const nativeDiag = {
   permission: "unknown",
   watcher: "not started",
   fixes: 0,
-  lastError: "",
+  lastError: isNative && !Cap?.registerPlugin ? "Capacitor core not loaded (build problem)" : "",
 };
 
 function classifyPermission(s) {

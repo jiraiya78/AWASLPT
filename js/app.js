@@ -2826,7 +2826,7 @@ const NATIVE_LOC_TIPS = {
   prompt: "AWAS Alert hasn't been allowed to use your location yet.",
   "services-off": "Your phone's <strong>Location</strong> is switched off. Swipe down from the top of the screen and turn on <em>Location</em>, then come back.",
   error: "Android couldn't report the location permission.",
-  unsupported: "The location plugin is missing from this build.",
+  unsupported: "This build of the app can't reach its location plugin. Please download the latest version.",
 };
 
 function nativeDiagHtml(st) {
