@@ -1,0 +1,27 @@
+state,road,km,direction
+Selangor,Guthrie Corridor (GCE),18,Northbound & Southbound
+Selangor,ELITE,28.4,Northbound
+Selangor,ELITE,17,Southbound
+Selangor,PLUS (Rawang – Bukit Beruntung),431.55,Southbound
+Negeri Sembilan,LEKAS,21,Northbound & Southbound
+Negeri Sembilan,PLUS (Nilai – Seremban),265.3,Southbound
+Melaka,PLUS (Alor Gajah),214.4,Northbound & Southbound
+Melaka,PLUS (Jasin),184.2,Northbound
+Melaka,PLUS (Bemban),185,Southbound
+Johor,PLUS (Pagoh),151.4,Northbound
+Johor,PLUS (Pagoh),146.8,Southbound
+Johor,PLUS (Johor Bahru),1,Northbound & Southbound
+Perak,PLUS (Slim River),375.9,Northbound
+Perak,PLUS (Taiping),204.6,Northbound
+Perak,PLUS (Kampar),299.9,Northbound
+Perak,PLUS (Behrang),382.8,Southbound
+Perak,"PLUS (Menora Tunnel, Ipoh)",258.25,Northbound
+Perak,PLUS (Menora Tunnel),262.5,Southbound
+Perak,Jalan Ipoh – Kuala Lumpur (Sungkai),85.5,Southbound
+Penang,PLUS (Seberang Perai Selatan),166,Southbound
+Kedah,PLUS (Kuala Muda),96.3,Southbound
+Kedah,PLUS (Kuala Muda),97.2,Northbound
+Kedah,PLUS (Bandar Baharu),174,Northbound
+Terengganu,LPT2,256.1,Towards Kuala Lumpur
+Terengganu,LPT2,288.6,Towards Kuala Terengganu
+Kelantan,Gua Musang – Kuala Krai,17,Towards Kota Bharu
