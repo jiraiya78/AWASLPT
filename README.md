@@ -10,7 +10,11 @@ A simple **static** web app — like a lightweight Maps/Waze HUD — that warns 
 - Tap map to add AWAS camera markers (saved in **IndexedDB** on the device)
 - **Track** mode: live GPS, estimated speed from `GeolocationCoordinates.speed` or successive fixes
 - Alert within configurable radius (default **1 km**): banner + soft beep
-- HUD: distance to nearest cam, ETA, speed, proximity bar (green → yellow → orange/red)
+- Driving HUD: big distance to next cam, ETA, speed vs. limit sign (turns red when over), 4-step approach meter, "N cameras ahead" on route
+- Alert: banner stays on top of other panels, red screen-edge glow, highlighted camera + line, one-tap mute
+- Route picker bottom sheet: time, distance and **AWAS camera count** per route
+- Status pill (GPS / weak / blocked / offline / demo), auto dark map at night (Map style in menu)
+- Cameras may carry an optional `limit` (km/h); otherwise a configurable default (110) is shown as "est."
 - **Demo** mode: simulated drive toward a sample camera (KL area samples included)
 - **Offline route cache**: pick start/end, download map tiles into Cache Storage; cameras stay local
 - Export / import cameras as JSON

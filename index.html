@@ -13,124 +13,163 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="css/styles.css?v=19" />
+  <link rel="stylesheet" href="css/styles.css?v=20" />
 </head>
 <body>
   <div id="app">
-    <header class="topbar">
+    <header class="topbar" id="topbar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">A</span>
         <div class="brand-text">
           <strong>AWAS Alert</strong>
-          <small id="statusLine">Ready</small>
+          <button type="button" id="statusPill" class="status-pill" data-tone="info" aria-live="polite" title="Status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="statusLine">Starting…</span>
+          </button>
         </div>
       </div>
       <div class="top-actions">
-        <button type="button" id="btnDest" class="btn" title="Search destination">Search</button>
-        <button type="button" id="btnRoutes" class="btn primary" title="Route options">Route</button>
-        <button type="button" id="btnMenu" class="btn icon" aria-label="Menu">☰</button>
+        <button type="button" id="btnDest" class="btn icon" title="Search destination" aria-label="Search destination">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        </button>
+        <button type="button" id="btnRoutes" class="btn icon primary" title="Route options" aria-label="Route options">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="5" r="2.2"/><path d="M8.2 19h8.3a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h8.3"/></svg>
+        </button>
+        <button type="button" id="btnMenu" class="btn icon" aria-label="Menu" title="Menu">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
       </div>
     </header>
 
     <main id="map" role="application" aria-label="Map"></main>
 
-    <section id="turnCard" class="turn-card hidden" aria-live="polite">
-      <div class="turn-icon" id="turnIcon" aria-hidden="true">↗</div>
-      <div class="turn-copy">
-        <strong id="turnDist">—</strong>
-        <span id="turnText">Set a route for turn guidance</span>
-      </div>
-    </section>
+    <div id="topStack" class="top-stack">
+      <section id="alertBanner" class="alert-banner hidden" role="alert" aria-live="assertive">
+        <div class="alert-icon" aria-hidden="true">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10.5l5-2.5v8l-5-2.5"/><circle cx="9.5" cy="12" r="2.2"/></svg>
+        </div>
+        <div class="alert-copy">
+          <strong id="alertTitle">AWAS ahead</strong>
+          <span id="alertSub">—</span>
+        </div>
+        <button type="button" id="btnStopAlert" class="btn mute-btn" aria-label="Mute alert">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+          <span>Mute</span>
+        </button>
+      </section>
 
-    <div class="map-fabs">
+      <section id="searchPanel" class="search-panel hidden" aria-label="Destination search">
+        <form id="searchForm" class="search-form" autocomplete="off">
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="Search a place…"
+            aria-label="Search destination"
+            enterkeyhint="search"
+          />
+          <button type="submit" class="btn icon primary" aria-label="Search">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          </button>
+          <button type="button" id="btnCloseSearch" class="btn icon" aria-label="Close search">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </form>
+        <div id="recentBlock" class="recent-block">
+          <div class="recent-head">
+            <strong>Recent</strong>
+            <button type="button" id="btnClearRecent" class="btn ghost recent-clear">Clear</button>
+          </div>
+          <ul id="recentList" class="search-results recent-list"></ul>
+        </div>
+        <ul id="searchResults" class="search-results"></ul>
+        <p class="muted search-hint">Or tap the map to drop a destination pin.</p>
+      </section>
+
+      <section id="turnCard" class="turn-card hidden" aria-live="polite">
+        <div class="turn-icon" id="turnIcon" aria-hidden="true"></div>
+        <div class="turn-copy">
+          <strong id="turnDist">—</strong>
+          <span id="turnText">Set a route for turn guidance</span>
+        </div>
+      </section>
+    </div>
+
+    <div class="map-fabs" id="mapFabs">
       <button type="button" id="btnHeading" class="map-fab heading-fab" title="Toggle north-up / heading-up" aria-label="Map orientation" aria-pressed="false">
         <span id="headingFabLabel" aria-hidden="true">N</span>
       </button>
       <button type="button" id="btnFollow" class="map-fab follow-fab active" title="Center on car / follow" aria-label="Center and follow" aria-pressed="true">
-        <span aria-hidden="true">⌖</span>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" class="fill"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
       </button>
     </div>
 
-    <section id="alertBanner" class="alert-banner hidden" aria-live="assertive">
-      <div class="alert-pulse"></div>
-      <div class="alert-copy">
-        <strong id="alertTitle">AWAS ahead</strong>
-        <span id="alertSub">—</span>
-      </div>
-      <button type="button" id="btnStopAlert" class="btn stop-alert">Stop alert</button>
-    </section>
-
-    <section id="searchPanel" class="search-panel hidden" aria-label="Destination search">
-      <form id="searchForm" class="search-form" autocomplete="off">
-        <input
-          type="search"
-          id="searchInput"
-          placeholder="Search destination (e.g. Kuantan, KTCC…)"
-          enterkeyhint="search"
-        />
-        <button type="submit" class="btn primary">Search</button>
-        <button type="button" id="btnCloseSearch" class="btn icon" aria-label="Close search">✕</button>
-      </form>
-      <div id="recentBlock" class="recent-block">
-        <div class="recent-head">
-          <strong>Recent</strong>
-          <button type="button" id="btnClearRecent" class="btn ghost recent-clear">Clear</button>
+    <section class="hud" id="hud" aria-label="Driving info">
+      <div class="hud-main">
+        <div class="hud-cam">
+          <span class="label">Next camera</span>
+          <strong class="hud-dist" id="nextDist">—</strong>
+          <span class="hud-meta"><span id="nextCamName">Waiting for GPS…</span><span id="nextEtaWrap"> · <span id="nextEta">—</span></span></span>
         </div>
-        <ul id="recentList" class="search-results recent-list"></ul>
+        <div class="hud-speed-group">
+          <div class="hud-speed" id="speedBox" aria-label="Current speed">
+            <strong id="speedVal">—</strong>
+            <span>km/h</span>
+          </div>
+          <div class="limit-sign" id="limitSign" title="Camera speed limit" aria-label="Speed limit">
+            <span id="limitVal">—</span>
+          </div>
+        </div>
       </div>
-      <ul id="searchResults" class="search-results"></ul>
-      <p class="muted search-hint">Or tap the map to drop a destination pin. Powered by OpenStreetMap Nominatim.</p>
+      <div class="approach" id="approach" data-level="0" role="meter" aria-label="Camera approach" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0">
+        <span class="seg"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span>
+      </div>
+      <div class="approach-labels" aria-hidden="true"><span>Far</span><span>Near</span><span>Now</span></div>
+      <div id="demoSpeedBar" class="demo-speed hidden">
+        <span class="label">Demo</span>
+        <button type="button" id="btnSpeedDown" class="btn icon" aria-label="Slower">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+        </button>
+        <strong id="demoSpeedLabel">90 km/h</strong>
+        <button type="button" id="btnSpeedUp" class="btn icon" aria-label="Faster">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
+        </button>
+        <button type="button" id="btnStopDemo" class="btn danger stop-demo">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" class="fill"/></svg>
+          Stop
+        </button>
+      </div>
+      <div class="hud-foot">
+        <button type="button" id="btnCamsAhead" class="chip hidden">
+          <span id="camsAheadText">0 cameras ahead</span>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+        <p class="hint" id="hintLine">GPS tracks automatically. Tap search for a destination.</p>
+      </div>
     </section>
 
-    <section id="routePicker" class="route-picker hidden" aria-label="Route options">
+    <section id="routePicker" class="route-sheet hidden" aria-label="Route options">
+      <div class="sheet-grip" aria-hidden="true"></div>
       <div class="route-picker-head">
-        <strong>Choose a route</strong>
-        <button type="button" id="btnCloseRoutes" class="btn icon" aria-label="Close routes">✕</button>
+        <div>
+          <strong>Choose a route</strong>
+          <p class="muted route-picker-hint" id="routePickerDest">Tap a route to preview it on the map.</p>
+        </div>
+        <button type="button" id="btnCloseRoutes" class="btn icon" aria-label="Close routes">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
-      <p class="muted route-picker-hint">Tap a route to preview it on the map, then press OK.</p>
       <div id="routeOptions" class="route-options"></div>
       <div class="route-picker-actions">
-        <button type="button" id="btnConfirmRoute" class="btn primary" disabled>OK — use this route</button>
+        <button type="button" id="btnConfirmRoute" class="btn primary big" disabled>Start with this route</button>
       </div>
-    </section>
-
-    <section class="hud" aria-label="Driving info">
-      <div class="hud-row">
-        <div class="stat">
-          <span class="label">Next cam</span>
-          <span class="value" id="nextDist">—</span>
-        </div>
-        <div class="stat">
-          <span class="label">ETA</span>
-          <span class="value" id="nextEta">—</span>
-        </div>
-        <div class="stat">
-          <span class="label">Speed</span>
-          <span class="value" id="speedVal">—</span>
-        </div>
-      </div>
-      <div class="proximity">
-        <div class="proximity-meta">
-          <span id="proximityLabel">Proximity</span>
-          <span id="proximityPct">0%</span>
-        </div>
-        <div class="bar-track" aria-hidden="true">
-          <div id="proximityBar" class="bar-fill level-far"></div>
-        </div>
-      </div>
-      <div id="demoSpeedBar" class="demo-speed hidden">
-        <span class="label">Demo speed</span>
-        <button type="button" id="btnSpeedDown" class="btn icon" aria-label="Slower">−</button>
-        <strong id="demoSpeedLabel">90 km/h</strong>
-        <button type="button" id="btnSpeedUp" class="btn icon" aria-label="Faster">+</button>
-      </div>
-      <p class="hint" id="hintLine">GPS tracks automatically. Tap Search for a destination.</p>
     </section>
 
     <aside id="drawer" class="drawer" aria-hidden="true">
       <div class="drawer-head">
         <h2>Cameras &amp; offline</h2>
-        <button type="button" id="btnCloseDrawer" class="btn icon" aria-label="Close">✕</button>
+        <button type="button" id="btnCloseDrawer" class="btn icon" aria-label="Close">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
 
       <div class="drawer-section">
@@ -153,14 +192,14 @@
         </div>
       </div>
 
-      <div class="drawer-section">
+      <div class="drawer-section" id="routeCamSection">
         <h3>Cameras on route <span id="routeCamCount" class="badge">0</span></h3>
         <p id="routeCamEmpty" class="muted">Set a destination and choose a route to see AWAS cameras along it.</p>
         <ul id="routeCamList" class="cam-list route-cam-list"></ul>
       </div>
 
       <div class="drawer-section">
-        <h3>Alert</h3>
+        <h3>Alert &amp; display</h3>
         <label class="field">
           <span>Warn within</span>
           <div class="inline">
@@ -169,8 +208,23 @@
           </div>
         </label>
         <label class="field">
+          <span>Limit when camera has none</span>
+          <div class="inline">
+            <input type="number" id="defaultLimit" min="30" max="130" step="10" value="110" />
+            <span>km/h</span>
+          </div>
+        </label>
+        <label class="field">
           <span>Alert volume <span id="volumeLabel">70%</span></span>
           <input type="range" id="alertVolume" min="0" max="100" value="70" />
+        </label>
+        <label class="field">
+          <span>Map style</span>
+          <select id="mapTheme">
+            <option value="auto">Auto (dark at night)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
         </label>
         <button type="button" id="btnStopAlertMenu" class="btn danger ghost">Stop alert sound</button>
       </div>
@@ -198,7 +252,7 @@
           <button type="button" id="btnClearRoute" class="btn ghost">Clear corridor</button>
         </div>
         <div id="cacheProgress" class="cache-progress hidden">
-          <div class="bar-track"><div id="cacheBar" class="bar-fill level-mid"></div></div>
+          <div class="bar-track"><div id="cacheBar" class="bar-fill"></div></div>
           <span id="cacheStatus">Idle</span>
         </div>
       </div>
@@ -212,6 +266,7 @@
             <input type="file" id="btnImport" accept="application/json,.json" hidden />
           </label>
         </div>
+        <p class="muted">Cameras may include an optional <code>limit</code> (km/h).</p>
       </div>
 
       <p class="fineprint">Prototype for personal awareness only. Drive safely — do not interact with the phone while driving. Map © OpenStreetMap · routing via OSRM · search via Nominatim.</p>
@@ -221,6 +276,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
-  <script type="module" src="js/app.js?v=19"></script>
+  <script type="module" src="js/app.js?v=20"></script>
 </body>
 </html>
