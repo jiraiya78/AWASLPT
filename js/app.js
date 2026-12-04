@@ -42,6 +42,21 @@ import {
   warmUpSpeech,
 } from "./audio.js";
 import { miniSupported, prepareMini, enterMini, exitMini, isMiniActive, updateMini } from "./pip.js";
+import {
+  isNative,
+  startNativeWatch,
+  stopNativeWatch,
+  openNativeSettings,
+  nativeMinimize,
+  nativeNotify,
+  nativeNotifyPermission,
+  nativeStopSpeaking,
+} from "./native.js";
+
+/** Latest Android app (built by GitHub Actions, see .github/workflows/android.yml). */
+const APK_URL = "https://github.com/jiraiya78/AWASLPT/releases/download/android-latest/awas-alert.apk";
+const isAndroidBrowser = !isNative && /Android/i.test(navigator.userAgent);
+if (isNative) document.documentElement.classList.add("native");
 
 const DEFAULT_ALERT_KM = 2;
 const ROUTE_CAM_CORRIDOR_M = 800; // highway cams near LPT centerline
@@ -1688,9 +1703,13 @@ function maybeNotifyHidden(nearest, distM, limit) {
   if (document.visibilityState === "visible" && !isMiniActive()) return;
   if (state.notifiedCamId === nearest.cam.id) return;
   state.notifiedCamId = nearest.cam.id;
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
   const body = `${formatDistance(distM)} ahead · ${nearest.cam.name || "AWAS camera"}` +
     (limit ? ` · limit ${limit.kmh}` : "");
+  if (isNative) {
+    nativeNotify("Speed camera ahead", body);
+    return;
+  }
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
   navigator.serviceWorker?.ready
     .then((reg) => reg.showNotification("Speed camera ahead", {
       body,
@@ -1706,6 +1725,11 @@ function maybeNotifyHidden(nearest, distM, limit) {
 /* ---------- Minimize (floating mini dashboard) ---------- */
 
 async function minimizeApp() {
+  if (isNative) {
+    if (state.watchId == null && !state.demoActive) startTracking();
+    nativeMinimize(); // location service keeps alerting in the background
+    return;
+  }
   if (isMiniActive()) {
     exitMini();
     return;
@@ -1728,8 +1752,17 @@ async function minimizeApp() {
         <li><strong>Android:</strong> open Recent apps → tap the AWAS Alert icon at the top of its card → <em>Split screen</em> → pick Waze.</li>
         <li><strong>iPhone:</strong> keep AWAS Alert open on screen; iOS pauses web apps in the background.</li>
       </ul>
-      <p class="modal-text">If the app is fully hidden, the phone pauses its GPS and alerts stop.</p>`,
+      <p class="modal-text">If the app is fully hidden, the phone pauses its GPS and alerts stop.</p>
+      ${isAndroidBrowser ? `<p class="modal-text"><strong>Better:</strong> install the Android app — it keeps alerting with Waze full screen or the screen off.</p>` : ""}`,
+    extra: isAndroidBrowser ? [{ label: "Get Android app", value: "apk", kind: "ghost" }] : [],
+  }).then((v) => {
+    if (v === "apk") downloadApk();
   });
+}
+
+function downloadApk() {
+  window.location.href = APK_URL;
+  toast("Downloading the app… When done, open the file and allow installing from this source.", { duration: 9000 });
 }
 
 /** Tell the user when alerts paused because the app was hidden without Minimize. */
@@ -1913,6 +1946,7 @@ function userStopAlert() {
   state.alertSilenced = true;
   stopAlertSound();
   if (window.speechSynthesis) speechSynthesis.cancel();
+  nativeStopSpeaking();
   syncMuteButton(true);
   el.hint.textContent = "Alert muted until you leave this camera zone.";
 }
@@ -1932,33 +1966,20 @@ function startTracking() {
   state.tracking = true;
   setFollow(true, false);
 
-  state.watchId = navigator.geolocation.watchPosition(
-    (pos) => {
+  const onFix = (fix, speed) => {
       if (state.demoActive) return;
-      applyPosition(
-        {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          t: pos.timestamp,
-          accuracy: pos.coords.accuracy,
-          heading:
-            typeof pos.coords.heading === "number" && !Number.isNaN(pos.coords.heading)
-              ? pos.coords.heading
-              : null,
-        },
-        pos.coords.speed
-      );
+      applyPosition(fix, speed);
       state.gpsError = false;
-      const acc = pos.coords.accuracy;
+      const acc = fix.accuracy;
       const weak = acc && acc > 50;
       const offline = navigator.onLine ? "" : " · offline";
       setStatus(
         (acc ? `GPS ±${Math.round(acc)} m` : "GPS live") + offline,
         weak || offline ? "warn" : "ok"
       );
-    },
-    (err) => {
-      const denied = err.code === 1;
+  };
+  const onError = (err) => {
+      const denied = err.code === 1 || err.code === "NOT_AUTHORIZED";
       // Timeouts while a fix exists are transient — keep showing position
       if (!denied && state.position) {
         setStatus("GPS signal weak", "warn");
@@ -1970,7 +1991,38 @@ function startTracking() {
         ? "Location is blocked. Tap the red status to see how to allow it, or try Demo in the menu."
         : "Waiting for GPS. Move to open sky, or try Demo in the menu.";
       if (denied) stopTracking();
-    },
+  };
+
+  if (isNative) {
+    // Android app: foreground location service, keeps running behind Waze / screen off
+    state.watchId = "native-pending";
+    // Android 13+: the "AWAS Alert is running" notification needs this permission
+    nativeNotifyPermission()
+      .then(() => startNativeWatch((fix) => onFix(fix, fix.speed), onError))
+      .then((id) => {
+        if (state.watchId === "native-pending") state.watchId = id;
+        else stopNativeWatch(id); // stopped while starting
+      })
+      .catch((err) => onError({ message: err?.message }));
+    return;
+  }
+
+  state.watchId = navigator.geolocation.watchPosition(
+    (pos) =>
+      onFix(
+        {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          t: pos.timestamp,
+          accuracy: pos.coords.accuracy,
+          heading:
+            typeof pos.coords.heading === "number" && !Number.isNaN(pos.coords.heading)
+              ? pos.coords.heading
+              : null,
+        },
+        pos.coords.speed
+      ),
+    onError,
     {
       enableHighAccuracy: true,
       maximumAge: 250,
@@ -1981,7 +2033,8 @@ function startTracking() {
 
 function stopTracking() {
   if (state.watchId != null) {
-    navigator.geolocation.clearWatch(state.watchId);
+    if (isNative) stopNativeWatch(state.watchId);
+    else navigator.geolocation.clearWatch(state.watchId);
     state.watchId = null;
   }
   state.tracking = false;
@@ -2304,6 +2357,8 @@ function wireUi() {
 
   el.btnFollow.addEventListener("click", () => centerOnCar());
   el.btnMinimize.addEventListener("click", minimizeApp);
+  document.getElementById("btnGetApk").addEventListener("click", downloadApk);
+  document.getElementById("btnGetApkDrive").addEventListener("click", downloadApk);
   document.getElementById("btnMinimizeMenu").addEventListener("click", () => {
     openDrawer(false);
     minimizeApp();
@@ -2624,9 +2679,11 @@ async function boot() {
   else runOnboarding();
   setupWakeLock();
   setupBackButton();
-  setupBackgroundWatch();
+  if (!isNative) {
+    setupBackgroundWatch();
+    prepareMini();
+  }
   warmUpSpeech();
-  prepareMini();
 }
 
 /** Keep the web app open on Android/browser Back — close panels first, never exit. */
@@ -2682,6 +2739,24 @@ function testAlertSound() {
 }
 
 async function showGpsHelp() {
+  if (isNative) {
+    const c = await showSheet({
+      title: "Location is needed",
+      body: `<p class="modal-text">AWAS Alert uses your GPS position to warn you before each camera. Nothing leaves your phone.</p>
+        <p class="modal-text">Open the app settings → <strong>Permissions → Location</strong> → <em>Allow only while using the app</em> (or <em>Allow all the time</em>). Also allow <strong>Notifications</strong>, so Android can keep the app tracking in the background.</p>`,
+      actions: [
+        { label: "Try again", value: "retry", kind: "ghost" },
+        { label: "Open settings", value: "settings", kind: "primary" },
+      ],
+      dismissValue: null,
+    });
+    if (c === "settings") openNativeSettings();
+    else if (c === "retry") {
+      stopTracking();
+      startTracking();
+    }
+    return;
+  }
   const choice = await showSheet({
     title: "Location is needed",
     body: `<p class="modal-text">AWAS Alert uses your GPS position to warn you before each camera. Nothing leaves your phone.</p>
@@ -2741,7 +2816,9 @@ async function runOnboarding({ replay = false } = {}) {
     title: "Allow location",
     body: `<div class="onboard-step">
         <div class="onboard-art">${ONBOARD_ICONS.pin}</div>
-        <p class="modal-text">Your position is used on this device only, to measure the distance to the next camera. The browser will ask for permission next.</p>
+        <p class="modal-text">Your position is used on this device only, to measure the distance to the next camera. ${isNative
+          ? "Android will ask for <strong>location</strong> and <strong>notifications</strong> next — allow both, so the app can keep watching while you use Waze."
+          : "The browser will ask for permission next."}</p>
         ${onboardDots(1, N)}
       </div>`,
     actions: [
@@ -2770,17 +2847,25 @@ async function runOnboarding({ replay = false } = {}) {
   });
 
   // 4 — running behind Waze / Google Maps
-  const canNotify = "Notification" in window && Notification.permission === "default";
+  const canNotify = !isNative && "Notification" in window && Notification.permission === "default";
+  const wazeText = isNative
+    ? `<p class="modal-text">Want Waze or Google Maps on the main screen? Tap <strong>Minimize</strong> <span class="kbd-ico" aria-hidden="true">${ONBOARD_ICONS.float}</span> on the map (or just switch apps). AWAS Alert keeps running in the background — you'll see an <em>"AWAS Alert is running"</em> notification — and speaks each camera warning over Waze and your music, even with the screen off.</p>
+       <p class="modal-text muted">Tap the notification to come back. Some phones (Xiaomi, Oppo, Vivo…) also need Battery → <em>No restrictions</em> for AWAS Alert.</p>`
+    : `<p class="modal-text">Want Waze or Google Maps on the main screen? Tap <strong>Minimize</strong> <span class="kbd-ico" aria-hidden="true">${ONBOARD_ICONS.float}</span> on the map. AWAS Alert shrinks into a small floating window with your speed and the next camera.</p>
+       <p class="modal-text muted">Phones pause GPS for web pages that aren't on screen, so the floating window and switching apps can stop alerts. ${isAndroidBrowser
+         ? "For reliable alerts behind Waze, <strong>install the Android app</strong>."
+         : "Keep the app on screen, or use split screen."}</p>
+       ${isAndroidBrowser ? '<button type="button" class="btn primary" data-apk>Download Android app</button>' : ""}`;
   r = await showSheet({
     title: "Use it with Waze",
     body: `<div class="onboard-step">
         <div class="onboard-art">${ONBOARD_ICONS.float}</div>
-        <p class="modal-text">Want Waze or Google Maps on the main screen? Tap <strong>Minimize</strong> <span class="kbd-ico" aria-hidden="true">${ONBOARD_ICONS.float}</span> on the map. AWAS Alert shrinks into a small floating window with your speed and the next camera, and keeps sounding alerts over the other app.</p>
-        <p class="modal-text muted">Phones pause web apps that are fully hidden — if you just switch apps without Minimize, alerts stop until you come back.</p>
+        ${wazeText}
         ${canNotify ? '<button type="button" class="btn" data-notify>Also allow alert notifications</button>' : ""}
         ${onboardDots(3, N)}
       </div>`,
     onOpen: (root) => {
+      root.querySelector("[data-apk]")?.addEventListener("click", downloadApk);
       root.querySelector("[data-notify]")?.addEventListener("click", async (ev) => {
         const b = ev.currentTarget;
         const res = await Notification.requestPermission().catch(() => "denied");

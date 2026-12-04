@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.jiraiya78.awasalert",
+  "appName": "AWAS Alert",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0b1220",
+    "useLegacyBridge": true
+  }
+}
