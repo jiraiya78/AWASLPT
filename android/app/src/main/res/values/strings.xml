@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AWAS Alert</string>
+    <string name="title_activity_main">AWAS Alert</string>
+    <string name="package_name">io.github.jiraiya78.awasalert</string>
+    <string name="custom_url_scheme">io.github.jiraiya78.awasalert</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">Camera watch</string>
+    <string name="capacitor_background_geolocation_notification_color">#e11d48</string>
+</resources>

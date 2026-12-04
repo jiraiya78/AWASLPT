@@ -25,6 +25,39 @@ A simple **static** web app — like a lightweight Maps/Waze HUD — that warns 
 
 > Personal awareness prototype only. Do not use the phone while driving. Camera positions are user-supplied samples — not an official AWAS database.
 
+## Android app
+
+Chrome stops GPS for web pages that are not on screen, so the web version can't keep
+alerting while Waze or Google Maps is full screen. The Android app wraps the same web
+files with [Capacitor](https://capacitorjs.com/) and adds:
+
+- a foreground location service ("AWAS Alert is running" notification) that keeps
+  tracking with another app in front or the screen off;
+- spoken alerts through Android text-to-speech, which play over music and the
+  navigation voice instead of stopping them, plus a notification per camera;
+- **Minimize** sends the app to the background (the service keeps running).
+
+The web version shows **Download Android app** (Menu → About, Menu → Drive and the
+"Use it with Waze" guide step). It links to the `android-latest` GitHub release.
+
+**Builds:** `.github/workflows/android.yml` builds the APK on every push that changes
+the app. On `main` it replaces `awas-alert.apk` in the `android-latest` release; on
+other branches the APK is only kept as a workflow artifact.
+
+**Signing:** to let new versions install over old ones, add these repository
+secrets (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE_BASE64`
+(the `.jks` file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`. Without them the workflow builds a debug-signed APK, which
+must be uninstalled before each update.
+
+**Local build** (needs Android Studio with its SDK):
+
+```bash
+npm install
+npm run sync          # copy web files into android/
+npx cap open android  # build / run from Android Studio
+```
+
 ## Try locally
 
 Any static server works. Examples:

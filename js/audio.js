@@ -4,6 +4,8 @@
  * short Web Audio chirps, and SpeechSynthesis for voice prompts.
  */
 
+import { isNative, nativeSpeak } from "./native.js";
+
 let sharedCtx = null;
 let chirpTimer = null;
 let alertActive = false;
@@ -100,7 +102,10 @@ export function isAlertLoopActive() {
 
 /** Spoken prompt via system TTS — usually mixes better than Web Audio on cars. */
 export function speak(text, volume01 = 1) {
-  if (!window.speechSynthesis || !text) return;
+  if (!text) return;
+  // Android app: native TTS (the WebView has no speech, and it must work in the background)
+  if (isNative && nativeSpeak(text, volume01)) return;
+  if (!window.speechSynthesis) return;
   setAudioSessionTransient();
   try {
     // Don't cancel mid-utterance from other apps aggressively if possible;

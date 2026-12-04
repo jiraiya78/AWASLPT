@@ -1,5 +1,5 @@
 /* AWAS Alert service worker — caches app shell + serves offline map tiles */
-const APP_CACHE = "awas-app-v14";
+const APP_CACHE = "awas-app-v15";
 const TILE_CACHE = "awas-tiles-v1";
 
 const SHELL = [
@@ -15,6 +15,7 @@ const SHELL = [
   "./js/audio.js",
   "./js/ui.js",
   "./js/pip.js",
+  "./js/native.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

@@ -8,6 +8,8 @@ export const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 export function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return Promise.resolve(null);
+  // Android app: files are bundled in the APK, no service worker needed
+  if (window.Capacitor?.isNativePlatform?.()) return Promise.resolve(null);
   // Relative path works for both root and /repo/ github.io paths
   return navigator.serviceWorker.register("./sw.js").catch((err) => {
     console.warn("SW register failed", err);
