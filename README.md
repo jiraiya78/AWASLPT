@@ -7,7 +7,9 @@ A simple **static** web app — like a lightweight Maps/Waze HUD — that warns 
 ## Features
 
 - Free map: [Leaflet](https://leafletjs.com/) + [OpenStreetMap](https://www.openstreetmap.org/) tiles
-- Tap map to add AWAS camera markers (saved in **IndexedDB** on the device)
+- Add AWAS cameras with **Menu → Cameras → Add on map**, or long-press the map (saved in **IndexedDB** on the device). Tap a camera to rename it or set its speed limit; removals can be undone
+- First-run welcome guide (safety, location permission, sound check); replay it from Menu → About
+- Menu split into Drive / Cameras / Offline / About tabs
 - **Track** mode: live GPS, estimated speed from `GeolocationCoordinates.speed` or successive fixes
 - Alert within configurable radius (default **1 km**): banner + soft beep
 - Driving HUD: big distance to next cam, ETA, speed vs. limit sign (turns red when over), 4-step approach meter, "N cameras ahead" on route

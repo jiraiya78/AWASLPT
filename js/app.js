@@ -33,9 +33,11 @@ import {
   progressAlongPolyline,
 } from "./routing.js";
 import { searchPlaces } from "./search.js";
+import { showSheet, confirmSheet, infoSheet, toast, isSheetOpen } from "./ui.js";
 import {
   startAlertLoop,
   stopAlertLoop,
+  playAlertChirp,
   speak,
   warmUpSpeech,
 } from "./audio.js";
@@ -70,6 +72,8 @@ const el = {
   mapTheme: document.getElementById("mapTheme"),
   routePickerDest: document.getElementById("routePickerDest"),
   routeCamSection: document.getElementById("routeCamSection"),
+  addCamBar: document.getElementById("addCamBar"),
+  tabs: [...document.querySelectorAll('#drawer [role="tab"]')],
   hint: document.getElementById("hintLine"),
   alertBanner: document.getElementById("alertBanner"),
   alertTitle: document.getElementById("alertTitle"),
@@ -176,6 +180,8 @@ const state = {
   alertCamId: null,
   alertLine: null,
   gpsError: false,
+  addingCam: false,
+  drawerReturnFocus: null,
 };
 
 function normDeg(d) {
@@ -273,10 +279,56 @@ const TURN_SVG = {
   arrive: svg('<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>'),
 };
 
-function openDrawer(open) {
+function isDrawerOpen() {
+  return el.drawer.classList.contains("open");
+}
+
+function openDrawer(open, tab) {
+  const wasOpen = isDrawerOpen();
+  if (tab) selectTab(tab);
   el.drawer.classList.toggle("open", open);
   el.drawer.setAttribute("aria-hidden", open ? "false" : "true");
+  el.drawer.inert = !open;
   el.scrim.classList.toggle("hidden", !open);
+  if (open && !wasOpen) {
+    state.drawerReturnFocus = document.activeElement;
+    setTimeout(() => {
+      const t = el.tabs.find((x) => x.getAttribute("aria-selected") === "true");
+      (t || document.getElementById("btnCloseDrawer")).focus({ preventScroll: true });
+    }, 60);
+  } else if (!open && wasOpen) {
+    const back = state.drawerReturnFocus;
+    state.drawerReturnFocus = null;
+    if (back && document.contains(back)) back.focus?.({ preventScroll: true });
+  }
+}
+
+function selectTab(name) {
+  for (const t of el.tabs) {
+    const on = t.id === `tab-${name}`;
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+  }
+  el.drawer.scrollTop = 0;
+  setMeta("drawerTab", name);
+}
+
+function setupTabs() {
+  el.tabs.forEach((t, i) => {
+    t.addEventListener("click", () => selectTab(t.id.replace("tab-", "")));
+    t.addEventListener("keydown", (ev) => {
+      let j = null;
+      if (ev.key === "ArrowRight") j = (i + 1) % el.tabs.length;
+      else if (ev.key === "ArrowLeft") j = (i - 1 + el.tabs.length) % el.tabs.length;
+      else if (ev.key === "Home") j = 0;
+      else if (ev.key === "End") j = el.tabs.length - 1;
+      if (j == null) return;
+      ev.preventDefault();
+      selectTab(el.tabs[j].id.replace("tab-", ""));
+      el.tabs[j].focus();
+    });
+  });
 }
 
 function camIcon() {
@@ -372,6 +424,21 @@ function initMap() {
   state.camLayer = L.layerGroup().addTo(state.map);
 
   state.map.on("click", onMapClick);
+  // Long-press (contextmenu on touch / right-click on desktop) → add camera here
+  state.map.on("contextmenu", (e) => {
+    if (state.destMode || el.routeMode.checked || isSheetOpen()) return;
+    setAddCamMode(false);
+    openCameraEditor(null, { lat: e.latlng.lat, lng: e.latlng.lng });
+  });
+  state.map.on("popupopen", (e) => {
+    const btn = e.popup.getElement()?.querySelector("[data-edit-cam]");
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      const cam = state.cameras.find((c) => c.id === btn.dataset.editCam);
+      state.map.closePopup();
+      if (cam) openCameraEditor(cam);
+    });
+  });
   state.map.on("dragstart", () => {
     if (Date.now() < state.suppressFollowUntil) return;
     setFollow(false);
@@ -431,7 +498,12 @@ function renderCameras() {
       `<strong>${escapeHtml(cam.name || "AWAS")}</strong><br/>` +
         (Number.isFinite(cam.limit) ? `Limit ${cam.limit} km/h<br/>` : "") +
         `${cam.lat.toFixed(5)}, ${cam.lng.toFixed(5)}` +
-        (cam.note ? `<br/><em>${escapeHtml(cam.note)}</em>` : "")
+        (cam.note ? `<br/><em>${escapeHtml(cam.note)}</em>` : "") +
+        `<br/><button type="button" class="popup-edit" data-edit-cam="${escapeHtml(cam.id)}">Edit camera</button>`
+    );
+    m.getElement?.()?.setAttribute(
+      "aria-label",
+      `AWAS camera ${cam.name || ""}${Number.isFinite(cam.limit) ? `, limit ${cam.limit} km/h` : ""}`
     );
     state.camMarkers.set(cam.id, m);
   }
@@ -444,19 +516,152 @@ function renderCameras() {
   }
   for (const cam of state.cameras) {
     const li = document.createElement("li");
+    const limit = Number.isFinite(cam.limit)
+      ? `<span class="limit-chip" aria-label="limit ${cam.limit} km/h">${cam.limit}</span>`
+      : "";
     li.innerHTML = `
-      <div>
-        <div>${escapeHtml(cam.name || "AWAS")}</div>
-        <div class="meta">${cam.lat.toFixed(5)}, ${cam.lng.toFixed(5)}</div>
-      </div>
-      <button type="button" data-id="${cam.id}" aria-label="Remove">Remove</button>`;
-    li.querySelector("button").addEventListener("click", async () => {
-      state.cameras = state.cameras.filter((c) => c.id !== cam.id);
-      await persistCameras();
-      updateHud();
-    });
+      <button type="button" class="cam-main">
+        <span>${escapeHtml(cam.name || "AWAS")}</span>${limit}
+        <span class="meta">${cam.lat.toFixed(5)}, ${cam.lng.toFixed(5)}</span>
+      </button>
+      <button type="button" class="cam-remove" aria-label="Remove ${escapeHtml(cam.name || "camera")}">Remove</button>`;
+    li.querySelector(".cam-main").addEventListener("click", () => openCameraEditor(cam));
+    li.querySelector(".cam-remove").addEventListener("click", () => removeCamera(cam));
     el.camList.appendChild(li);
   }
+}
+
+/* ---------- Camera add / edit ---------- */
+
+function setAddCamMode(on) {
+  state.addingCam = on;
+  el.addCamBar.classList.toggle("hidden", !on);
+  el.app.classList.toggle("adding-cam", on);
+  if (on) {
+    openDrawer(false);
+    setDestMode(false);
+    el.routeMode.checked = false;
+    setFollow(false);
+    el.hint.textContent = "Tap the map where the camera is. Zoom in for accuracy.";
+  } else if (el.hint.textContent.startsWith("Tap the map where")) {
+    el.hint.textContent = "";
+  }
+}
+
+async function openCameraEditor(cam, point = null) {
+  const isNew = !cam;
+  const at = cam || point;
+  const body = `
+    <label class="field">
+      <span>Name</span>
+      <input type="text" name="name" maxlength="60" autocomplete="off"
+        value="${escapeHtml(cam?.name || "AWAS camera")}" />
+    </label>
+    <label class="field">
+      <span>Speed limit (km/h) · optional</span>
+      <input type="number" name="limit" min="20" max="150" step="5" inputmode="numeric"
+        value="${Number.isFinite(cam?.limit) ? cam.limit : ""}"
+        placeholder="${state.defaultLimitKmh ? `Default ${state.defaultLimitKmh}` : "Unknown"}" />
+      <span class="field-error" data-err aria-live="polite"></span>
+    </label>
+    <p class="muted">${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}</p>`;
+  const actions = [];
+  if (!isNew) actions.push({ label: "Delete", value: "delete", kind: "danger ghost" });
+  actions.push(
+    { label: "Cancel", value: null, kind: "ghost" },
+    { label: isNew ? "Add camera" : "Save", value: "save", kind: "primary", submit: true }
+  );
+
+  const res = await showSheet({
+    title: isNew ? "New AWAS camera" : "Edit camera",
+    body,
+    actions,
+    dismissValue: null,
+    collect: (v, root) => {
+      if (v !== "save") return v;
+      const nameEl = root.querySelector('[name="name"]');
+      const limitEl = root.querySelector('[name="limit"]');
+      const err = root.querySelector("[data-err]");
+      const raw = limitEl.value.trim();
+      const n = Number(raw);
+      if (raw !== "" && !(Number.isFinite(n) && n >= 20 && n <= 150)) {
+        limitEl.setAttribute("aria-invalid", "true");
+        err.textContent = "Enter a limit between 20 and 150, or leave it empty.";
+        limitEl.focus();
+        return undefined;
+      }
+      return { name: nameEl.value.trim() || "AWAS camera", limit: raw === "" ? null : Math.round(n) };
+    },
+  });
+
+  if (!res) return;
+  if (res === "delete") {
+    removeCamera(cam);
+    return;
+  }
+  if (isNew) {
+    const created = {
+      id: uid(),
+      name: res.name,
+      lat: point.lat,
+      lng: point.lng,
+      note: "User added",
+    };
+    if (res.limit != null) created.limit = res.limit;
+    state.cameras.push(created);
+    await persistCameras();
+    updateHud();
+    toast(`Added “${created.name}”`, {
+      actionLabel: "Undo",
+      onAction: async () => {
+        state.cameras = state.cameras.filter((c) => c.id !== created.id);
+        await persistCameras();
+        updateHud();
+      },
+    });
+  } else {
+    const target = state.cameras.find((c) => c.id === cam.id);
+    if (!target) return;
+    target.name = res.name;
+    if (res.limit == null) delete target.limit;
+    else target.limit = res.limit;
+    await persistCameras();
+    updateHud();
+    toast("Camera saved");
+  }
+}
+
+async function removeCamera(cam) {
+  const idx = state.cameras.findIndex((c) => c.id === cam.id);
+  if (idx < 0) return;
+  const [removed] = state.cameras.splice(idx, 1);
+  state.map.closePopup();
+  await persistCameras();
+  updateHud();
+  toast(`Removed “${removed.name || "camera"}”`, {
+    actionLabel: "Undo",
+    onAction: async () => {
+      state.cameras.splice(Math.min(idx, state.cameras.length), 0, removed);
+      await persistCameras();
+      updateHud();
+    },
+  });
+}
+
+/** Replace the whole list, with undo. */
+async function replaceCameras(next, message) {
+  const before = state.cameras.map((c) => ({ ...c }));
+  state.cameras = next;
+  await persistCameras();
+  updateHud();
+  toast(message, {
+    actionLabel: "Undo",
+    onAction: async () => {
+      state.cameras = before;
+      await persistCameras();
+      updateHud();
+    },
+  });
 }
 
 function escapeHtml(s) {
@@ -566,18 +771,11 @@ async function onMapClick(e) {
     return;
   }
 
-  const name = prompt("Camera name (optional):", "AWAS camera");
-  if (name === null) return;
-  state.cameras.push({
-    id: uid(),
-    name: name.trim() || "AWAS camera",
-    lat: point.lat,
-    lng: point.lng,
-    note: "User added",
-  });
-  await persistCameras();
-  el.hint.textContent = "Camera saved. It will alert when you approach.";
-  updateHud();
+  if (state.addingCam) {
+    setAddCamMode(false);
+    await openCameraEditor(null, point);
+  }
+  // A plain tap no longer adds a camera — use "Add on map" or long-press.
 }
 
 async function setDestination(dest) {
@@ -1904,14 +2102,6 @@ function fitCameras() {
   state.map.fitBounds(bounds, fitPadding());
 }
 
-async function resetToLptCameras() {
-  state.cameras = LPT_CAMERAS.map((c) => ({ ...c }));
-  await persistCameras();
-  await setMeta("cameraSeedVersion", CAMERA_SEED_VERSION);
-  fitCameras();
-  updateHud();
-}
-
 function setupInstallPrompt() {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
@@ -1930,7 +2120,7 @@ function setupInstallPrompt() {
 
   const triggerInstall = async () => {
     if (window.matchMedia("(display-mode: standalone)").matches) {
-      alert("AWAS Alert is already running as an installed app.");
+      toast("AWAS Alert is already running as an installed app.");
       return;
     }
     if (state.deferredInstall) {
@@ -1941,9 +2131,15 @@ function setupInstallPrompt() {
       if (choice.outcome === "accepted") setStatus("Installing…");
       return;
     }
-    alert(
-      "Install not available yet.\n\nOn Android Chrome:\n1) Open this site over HTTPS (GitHub Pages)\n2) Use Chrome menu → Install app / Add to Home screen\n\nOr open ☰ after the first visit when install is ready."
-    );
+    infoSheet({
+      title: "Install AWAS Alert",
+      html: `<p class="modal-text">The browser hasn't offered installation yet.</p>
+        <ol>
+          <li>Open this site over HTTPS (the GitHub Pages link).</li>
+          <li>Android Chrome: menu ⋮ → <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li>
+          <li>iPhone Safari: Share → <strong>Add to Home Screen</strong>.</li>
+        </ol>`,
+    });
   };
 
   el.btnInstallMenu.addEventListener("click", triggerInstall);
@@ -2065,21 +2261,14 @@ function wireUi() {
 
   el.statusPill.addEventListener("click", () => {
     if (state.gpsError) {
-      alert(
-        "Location is needed for camera alerts.\n\n" +
-          "Android Chrome: tap the icon left of the address bar → Permissions → Location → Allow, then reload.\n" +
-          "iPhone: Settings → Privacy → Location Services → Safari Websites → While Using.\n\n" +
-          "The site must be opened over HTTPS (or localhost)."
-      );
-      stopTracking();
-      startTracking();
+      showGpsHelp();
       return;
     }
     if (state.position) centerOnCar();
   });
 
   el.btnCamsAhead.addEventListener("click", () => {
-    openDrawer(true);
+    openDrawer(true, "drive");
     // Scroll only the drawer (scrollIntoView would also shift the page while it slides in)
     el.drawer.scrollTo({ top: el.routeCamSection.offsetTop - 8, behavior: "smooth" });
     el.routeCamSection.classList.remove("flash");
@@ -2107,33 +2296,53 @@ function wireUi() {
     adjustDemoSpeed(10);
   });
 
-  document.getElementById("btnAddHere").addEventListener("click", async () => {
+  document.getElementById("btnAddHere").addEventListener("click", () => {
     const place = state.position;
     if (!place) {
-      alert("Waiting for GPS fix — allow location permission, or run Demo from the menu.");
+      toast("No GPS fix yet — allow location, or use Add on map.");
       return;
     }
-    state.cameras.push({
-      id: uid(),
-      name: "AWAS (my location)",
-      lat: place.lat,
-      lng: place.lng,
-      note: "Added at GPS",
-    });
-    await persistCameras();
-    updateHud();
+    openDrawer(false);
+    openCameraEditor(null, { lat: place.lat, lng: place.lng });
   });
+  document.getElementById("btnAddOnMap").addEventListener("click", () => setAddCamMode(true));
+  document.getElementById("btnCancelAddCam").addEventListener("click", () => setAddCamMode(false));
 
   document.getElementById("btnResetCams").addEventListener("click", async () => {
-    if (!confirm("Replace all cameras with the built-in LPT1/LPT2 list?")) return;
-    await resetToLptCameras();
+    const ok = await confirmSheet({
+      title: "Reset camera list?",
+      message: `This replaces all ${state.cameras.length} cameras with the built-in LPT1/LPT2 list. You can undo right after.`,
+      okLabel: "Reset list",
+      danger: true,
+    });
+    if (!ok) return;
+    await replaceCameras(LPT_CAMERAS.map((c) => ({ ...c })), "Camera list reset");
+    await setMeta("cameraSeedVersion", CAMERA_SEED_VERSION);
+    fitCameras();
   });
 
   document.getElementById("btnClearCams").addEventListener("click", async () => {
-    if (!confirm("Remove all cameras?")) return;
-    state.cameras = [];
-    await persistCameras();
-    updateHud();
+    const ok = await confirmSheet({
+      title: "Remove all cameras?",
+      message: `All ${state.cameras.length} cameras will be removed and no alerts will play. You can undo right after.`,
+      okLabel: "Remove all",
+      danger: true,
+    });
+    if (!ok) return;
+    await replaceCameras([], "All cameras removed");
+  });
+
+  document.getElementById("btnTestSound").addEventListener("click", testAlertSound);
+  document.getElementById("btnReplayIntro").addEventListener("click", () => {
+    openDrawer(false);
+    runOnboarding({ replay: true });
+  });
+  setupTabs();
+
+  // Esc closes the topmost panel (sheets handle their own Esc)
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || isSheetOpen()) return;
+    closeTopPanel();
   });
 
   el.alertRadiusKm.addEventListener("change", () => {
@@ -2188,6 +2397,7 @@ function wireUi() {
     try {
       const data = JSON.parse(await file.text());
       if (!Array.isArray(data)) throw new Error("Expected a JSON array");
+      const before = state.cameras.length;
       for (const item of data) {
         if (typeof item.lat !== "number" || typeof item.lng !== "number") continue;
         state.cameras.push({
@@ -2205,8 +2415,10 @@ function wireUi() {
       state.cameras = [...map.values()];
       await persistCameras();
       updateHud();
+      const added = state.cameras.length - before;
+      toast(added ? `Imported ${added} camera${added === 1 ? "" : "s"}` : "No new cameras in that file");
     } catch (err) {
-      alert(`Import failed: ${err.message}`);
+      toast(`Import failed: ${err.message}`, { duration: 7000 });
     }
     ev.target.value = "";
   });
@@ -2302,8 +2514,12 @@ async function boot() {
     if (!state.gpsError) setStatus("Offline · using cached map", "warn");
   });
 
-  // Always track GPS (no Track button)
-  startTracking();
+  selectTab(await getMeta("drawerTab", "drive"));
+
+  // First run: explain before the browser's location prompt appears
+  const onboarded = await getMeta("onboarded", false);
+  if (onboarded) startTracking();
+  else runOnboarding();
   setupWakeLock();
   setupBackButton();
   warmUpSpeech();
@@ -2324,24 +2540,146 @@ function setupBackButton() {
   window.addEventListener("popstate", () => {
     // Re-arm so the next Back also stays in-app
     pushGuard();
-
-    if (el.drawer.classList.contains("open")) {
-      openDrawer(false);
-      return;
-    }
-    if (!el.searchPanel.classList.contains("hidden")) {
-      setDestMode(false);
-      return;
-    }
-    if (!el.routePicker.classList.contains("hidden")) {
-      closeRoutePicker();
-      if (state.navLine) state.navLine.setStyle({ opacity: 0.9, weight: 5 });
-      clearAltLayers();
-      return;
-    }
+    const ev = new Event("awas:back", { cancelable: true });
+    window.dispatchEvent(ev); // open sheets close themselves
+    if (ev.defaultPrevented) return;
+    if (closeTopPanel()) return;
     // Nothing to close — stay on the map (do not leave the app)
     el.hint.textContent = "Press Home to leave the app.";
   });
+}
+
+/** Close drawer / search / route sheet / add mode. Returns true if something closed. */
+function closeTopPanel() {
+  if (isDrawerOpen()) {
+    openDrawer(false);
+    return true;
+  }
+  if (state.addingCam) {
+    setAddCamMode(false);
+    return true;
+  }
+  if (!el.searchPanel.classList.contains("hidden")) {
+    setDestMode(false);
+    return true;
+  }
+  if (!el.routePicker.classList.contains("hidden")) {
+    closeRoutePicker();
+    if (state.navLine) state.navLine.setStyle({ opacity: 0.9, weight: 5 });
+    clearAltLayers();
+    return true;
+  }
+  return false;
+}
+
+function testAlertSound() {
+  playAlertChirp(Math.max(0.3, state.alertVolume));
+  setTimeout(() => speak("Approaching Speed Camera", Math.max(0.5, state.alertVolume)), 350);
+}
+
+async function showGpsHelp() {
+  const choice = await showSheet({
+    title: "Location is needed",
+    body: `<p class="modal-text">AWAS Alert uses your GPS position to warn you before each camera. Nothing leaves your phone.</p>
+      <ul>
+        <li><strong>Android Chrome:</strong> tap the icon left of the address bar → Permissions → Location → Allow.</li>
+        <li><strong>iPhone:</strong> Settings → Privacy → Location Services → Safari Websites → While Using.</li>
+        <li>The site must be opened over HTTPS (the GitHub Pages link).</li>
+      </ul>`,
+    actions: [
+      { label: "Try demo", value: "demo", kind: "ghost" },
+      { label: "Try again", value: "retry", kind: "primary" },
+    ],
+    dismissValue: null,
+  });
+  if (choice === "retry") {
+    stopTracking();
+    startTracking();
+  } else if (choice === "demo") {
+    startDemo();
+  }
+}
+
+/* ---------- First-run walkthrough ---------- */
+
+const ONBOARD_ICONS = {
+  logo: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10.5l5-2.5v8l-5-2.5"/><circle cx="9.5" cy="12" r="2.2"/></svg>',
+  pin: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>',
+  sound: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+};
+
+function onboardDots(i, n) {
+  return `<div class="onboard-dots" aria-hidden="true">${Array.from({ length: n }, (_, k) => `<span class="${k === i ? "on" : ""}"></span>`).join("")}</div>`;
+}
+
+async function runOnboarding({ replay = false } = {}) {
+  const N = 3;
+  // 1 — what & safety
+  let r = await showSheet({
+    title: "Welcome to AWAS Alert",
+    body: `<div class="onboard-step">
+        <div class="onboard-art red">${ONBOARD_ICONS.logo}</div>
+        <p class="modal-text">Get a sound, voice and on-screen warning before each AWAS speed camera on your route — like a lightweight Waze for LPT1/LPT2.</p>
+        <p class="modal-text"><strong>Set it up before you drive.</strong> Don't touch the phone while driving. Camera positions are user-supplied, not official.</p>
+        ${onboardDots(0, N)}
+      </div>`,
+    actions: [
+      { label: "Skip", value: "skip", kind: "ghost" },
+      { label: "Next", value: "next", kind: "primary" },
+    ],
+    dismissValue: "skip",
+  });
+  if (r === "skip") return finishOnboarding(replay);
+
+  // 2 — location
+  r = await showSheet({
+    title: "Allow location",
+    body: `<div class="onboard-step">
+        <div class="onboard-art">${ONBOARD_ICONS.pin}</div>
+        <p class="modal-text">Your position is used on this device only, to measure the distance to the next camera. The browser will ask for permission next.</p>
+        ${onboardDots(1, N)}
+      </div>`,
+    actions: [
+      { label: "Not now", value: "later", kind: "ghost" },
+      { label: "Allow location", value: "allow", kind: "primary" },
+    ],
+    dismissValue: "later",
+  });
+  const allowGps = r === "allow";
+  if (allowGps) startTracking();
+
+  // 3 — sound check (also unlocks audio on iOS/Android)
+  r = await showSheet({
+    title: "Sound check",
+    body: `<div class="onboard-step">
+        <div class="onboard-art amber">${ONBOARD_ICONS.sound}</div>
+        <p class="modal-text">Alerts are a soft chirp plus a voice prompt. Play a test and set your phone or car volume so you can hear it over music.</p>
+        <button type="button" class="btn" data-test-sound>▶ Play test alert</button>
+        ${onboardDots(2, N)}
+      </div>`,
+    onOpen: (root) => {
+      root.querySelector("[data-test-sound]").addEventListener("click", testAlertSound);
+    },
+    actions: [
+      { label: "Try demo drive", value: "demo", kind: "ghost" },
+      { label: "Start", value: "done", kind: "primary" },
+    ],
+    dismissValue: "done",
+  });
+  await finishOnboarding(replay, allowGps);
+  if (r === "demo") startDemo();
+}
+
+async function finishOnboarding(replay, startGps = true) {
+  await setMeta("onboarded", true);
+  if (replay || state.watchId != null || state.demoActive || state.gpsError) return;
+  if (startGps) {
+    startTracking();
+  } else {
+    state.gpsError = true;
+    setStatus("Location off — tap", "err");
+    el.hint.textContent = "Location is off. Tap the red status to turn it on, or try Demo in the menu.";
+  }
 }
 
 boot();
