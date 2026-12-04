@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="css/styles.css?v=22" />
+  <link rel="stylesheet" href="css/styles.css?v=23" />
 </head>
 <body>
   <div id="app">
@@ -101,6 +101,9 @@
     </div>
 
     <div class="map-fabs" id="mapFabs">
+      <button type="button" id="btnMinimize" class="map-fab minimize-fab" title="Minimize — keep alerts over Waze" aria-label="Minimize: floating window over other apps">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11.5" width="7" height="5.5" rx="1" class="fill"/></svg>
+      </button>
       <button type="button" id="btnHeading" class="map-fab heading-fab" title="Toggle north-up / heading-up" aria-label="Map orientation" aria-pressed="false">
         <span id="headingFabLabel" aria-hidden="true">N</span>
       </button>
@@ -238,6 +241,12 @@
         </div>
 
         <div class="drawer-section">
+          <h3>Use with Waze / Google Maps</h3>
+          <p class="muted">Minimize shrinks AWAS Alert into a small floating window, so it keeps tracking and sounds alerts over your navigation app and music.</p>
+          <button type="button" id="btnMinimizeMenu" class="btn primary">Minimize over other apps</button>
+        </div>
+
+        <div class="drawer-section">
           <h3>Demo</h3>
           <p class="muted">Simulates driving along your route (or toward the nearest camera).</p>
           <button type="button" id="btnDemo" class="btn">Start demo drive</button>
@@ -319,6 +328,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
-  <script type="module" src="js/app.js?v=22"></script>
+  <script type="module" src="js/app.js?v=23"></script>
 </body>
 </html>

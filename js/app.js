@@ -41,6 +41,7 @@ import {
   speak,
   warmUpSpeech,
 } from "./audio.js";
+import { miniSupported, prepareMini, enterMini, exitMini, isMiniActive, updateMini } from "./pip.js";
 
 const DEFAULT_ALERT_KM = 2;
 const ROUTE_CAM_CORRIDOR_M = 800; // highway cams near LPT centerline
@@ -98,6 +99,7 @@ const el = {
   btnDest: document.getElementById("btnDest"),
   btnRoutes: document.getElementById("btnRoutes"),
   btnFollow: document.getElementById("btnFollow"),
+  btnMinimize: document.getElementById("btnMinimize"),
   btnHeading: document.getElementById("btnHeading"),
   headingFabLabel: document.getElementById("headingFabLabel"),
   btnInstallMenu: document.getElementById("btnInstallMenu"),
@@ -1410,6 +1412,7 @@ function setupWakeLock() {
 }
 
 function applyPosition(fix, reportedSpeed = null) {
+  state.lastFixAt = Date.now();
   const next = {
     lat: fix.lat,
     lng: fix.lng,
@@ -1626,6 +1629,14 @@ function updateHud() {
     stopAlertSound();
     resetVoiceAlerts();
     updateCamsAhead(pos);
+    updateMini({
+      speedKmh: pos ? Math.round(Math.max(0, pos.speed || 0) * 3.6) : null,
+      limitKmh: null,
+      distM: null,
+      alerting: false,
+      status: state.cameras.length ? (state.gpsError ? "No GPS" : "Waiting for GPS…") : "No cameras loaded",
+      fixAt: pos ? state.lastFixAt : null,
+    });
     return;
   }
 
@@ -1650,12 +1661,98 @@ function updateHud() {
     el.alertSub.textContent = `${nearest.cam.name || "Camera"}${limitTxt} · ${formatEta(d, pos.speed)}`;
     if (!state.alertSilenced) startAlertSound();
     maybeSpeakApproach(nearest.cam.id, d, radius);
+    maybeNotifyHidden(nearest, d, limit);
   } else {
     state.alertSilenced = false;
     setAlertState(null);
     stopAlertSound();
     resetVoiceAlerts();
+    state.notifiedCamId = null;
   }
+  updateMini({
+    speedKmh: Math.round(Math.max(0, pos.speed || 0) * 3.6),
+    limitKmh: limit?.kmh ?? null,
+    limitAssumed: !!limit?.assumed,
+    distM: d,
+    camName: nearest.cam.name,
+    alerting: d <= radius,
+    fixAt: state.lastFixAt,
+  });
+}
+
+/**
+ * Backup for when the app is not on screen (minimized / another app in front):
+ * a system notification for each new camera, if the user allowed notifications.
+ */
+function maybeNotifyHidden(nearest, distM, limit) {
+  if (document.visibilityState === "visible" && !isMiniActive()) return;
+  if (state.notifiedCamId === nearest.cam.id) return;
+  state.notifiedCamId = nearest.cam.id;
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const body = `${formatDistance(distM)} ahead · ${nearest.cam.name || "AWAS camera"}` +
+    (limit ? ` · limit ${limit.kmh}` : "");
+  navigator.serviceWorker?.ready
+    .then((reg) => reg.showNotification("Speed camera ahead", {
+      body,
+      tag: "awas-camera",
+      renotify: true,
+      icon: "icons/icon-192.png",
+      badge: "icons/icon-192.png",
+      vibrate: [250, 120, 250],
+    }))
+    .catch(() => {});
+}
+
+/* ---------- Minimize (floating mini dashboard) ---------- */
+
+async function minimizeApp() {
+  if (isMiniActive()) {
+    exitMini();
+    return;
+  }
+  if (miniSupported()) {
+    const ok = await enterMini(() => {
+      el.btnMinimize?.classList.remove("active");
+    });
+    if (ok) {
+      el.btnMinimize?.classList.add("active");
+      if (!state.watchId && !state.demoActive && !state.gpsError) startTracking();
+      toast("Minimized — now open Waze. AWAS Alert keeps warning you from the floating window.");
+      return;
+    }
+  }
+  await infoSheet({
+    title: "Run next to Waze",
+    html: `<p class="modal-text">This browser can't float AWAS Alert in a small window. Use split screen so both apps stay on screen:</p>
+      <ul>
+        <li><strong>Android:</strong> open Recent apps → tap the AWAS Alert icon at the top of its card → <em>Split screen</em> → pick Waze.</li>
+        <li><strong>iPhone:</strong> keep AWAS Alert open on screen; iOS pauses web apps in the background.</li>
+      </ul>
+      <p class="modal-text">If the app is fully hidden, the phone pauses its GPS and alerts stop.</p>`,
+  });
+}
+
+/** Tell the user when alerts paused because the app was hidden without Minimize. */
+function setupBackgroundWatch() {
+  let hiddenAt = 0;
+  let fixAtHide = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      fixAtHide = state.lastFixAt || 0;
+      return;
+    }
+    const away = Date.now() - hiddenAt;
+    const gotFixes = (state.lastFixAt || 0) > fixAtHide + 5000;
+    if (hiddenAt && away > 20000 && !gotFixes && state.watchId != null && !isMiniActive()) {
+      toast("Alerts paused while the app was hidden. Use Minimize to keep them on over Waze.", {
+        actionLabel: "Minimize",
+        onAction: minimizeApp,
+        duration: 9000,
+      });
+    }
+    hiddenAt = 0;
+  });
 }
 
 /** Banner, screen glow, highlighted marker and car→camera line. */
@@ -2206,6 +2303,11 @@ function wireUi() {
   el.scrim.addEventListener("click", () => openDrawer(false));
 
   el.btnFollow.addEventListener("click", () => centerOnCar());
+  el.btnMinimize.addEventListener("click", minimizeApp);
+  document.getElementById("btnMinimizeMenu").addEventListener("click", () => {
+    openDrawer(false);
+    minimizeApp();
+  });
   el.btnHeading.addEventListener("click", () => setHeadingUp(!state.headingUp));
 
   el.btnDest.addEventListener("click", () => setDestMode(!state.destMode));
@@ -2522,7 +2624,9 @@ async function boot() {
   else runOnboarding();
   setupWakeLock();
   setupBackButton();
+  setupBackgroundWatch();
   warmUpSpeech();
+  prepareMini();
 }
 
 /** Keep the web app open on Android/browser Back — close panels first, never exit. */
@@ -2605,6 +2709,7 @@ async function showGpsHelp() {
 const ONBOARD_ICONS = {
   logo: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10.5l5-2.5v8l-5-2.5"/><circle cx="9.5" cy="12" r="2.2"/></svg>',
   pin: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>',
+  float: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11.5" width="7" height="5.5" rx="1" class="fill"/></svg>',
   sound: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
 };
 
@@ -2613,7 +2718,7 @@ function onboardDots(i, n) {
 }
 
 async function runOnboarding({ replay = false } = {}) {
-  const N = 3;
+  const N = 4;
   // 1 — what & safety
   let r = await showSheet({
     title: "Welcome to AWAS Alert",
@@ -2653,12 +2758,35 @@ async function runOnboarding({ replay = false } = {}) {
     title: "Sound check",
     body: `<div class="onboard-step">
         <div class="onboard-art amber">${ONBOARD_ICONS.sound}</div>
-        <p class="modal-text">Alerts are a soft chirp plus a voice prompt. Play a test and set your phone or car volume so you can hear it over music.</p>
+        <p class="modal-text">Alerts are a soft chirp plus a voice prompt. They play over your music and navigation voice instead of stopping them. Play a test and set your phone or car volume so you can hear it.</p>
         <button type="button" class="btn" data-test-sound>▶ Play test alert</button>
         ${onboardDots(2, N)}
       </div>`,
     onOpen: (root) => {
       root.querySelector("[data-test-sound]").addEventListener("click", testAlertSound);
+    },
+    actions: [{ label: "Next", value: "next", kind: "primary" }],
+    dismissValue: "next",
+  });
+
+  // 4 — running behind Waze / Google Maps
+  const canNotify = "Notification" in window && Notification.permission === "default";
+  r = await showSheet({
+    title: "Use it with Waze",
+    body: `<div class="onboard-step">
+        <div class="onboard-art">${ONBOARD_ICONS.float}</div>
+        <p class="modal-text">Want Waze or Google Maps on the main screen? Tap <strong>Minimize</strong> <span class="kbd-ico" aria-hidden="true">${ONBOARD_ICONS.float}</span> on the map. AWAS Alert shrinks into a small floating window with your speed and the next camera, and keeps sounding alerts over the other app.</p>
+        <p class="modal-text muted">Phones pause web apps that are fully hidden — if you just switch apps without Minimize, alerts stop until you come back.</p>
+        ${canNotify ? '<button type="button" class="btn" data-notify>Also allow alert notifications</button>' : ""}
+        ${onboardDots(3, N)}
+      </div>`,
+    onOpen: (root) => {
+      root.querySelector("[data-notify]")?.addEventListener("click", async (ev) => {
+        const b = ev.currentTarget;
+        const res = await Notification.requestPermission().catch(() => "denied");
+        b.disabled = true;
+        b.textContent = res === "granted" ? "✓ Notifications on" : "Notifications blocked";
+      });
     },
     actions: [
       { label: "Try demo drive", value: "demo", kind: "ghost" },

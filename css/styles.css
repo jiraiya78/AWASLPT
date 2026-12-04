@@ -221,7 +221,8 @@ body {
   display: grid; place-items: center;
 }
 .follow-fab.active,
-.heading-fab.active {
+.heading-fab.active,
+.minimize-fab.active {
   background: var(--accent-strong);
   border-color: var(--accent);
   color: #e0f2fe;
@@ -993,6 +994,8 @@ body {
 }
 .onboard-art .ico { width: 34px; height: 34px; }
 .onboard-art.red { background: rgba(225, 29, 72, 0.18); color: #fb7185; }
+.kbd-ico { display: inline-grid; place-items: center; width: 1.6em; height: 1.4em; vertical-align: -0.35em; border: 1px solid var(--line); border-radius: 6px; background: rgba(18, 26, 43, 0.9); }
+.kbd-ico .ico { width: 1em; height: 1em; }
 .onboard-art.amber { background: rgba(234, 179, 8, 0.16); color: #facc15; }
 .onboard-dots { display: flex; gap: 6px; justify-content: center; margin-top: 4px; }
 .onboard-dots span { width: 8px; height: 8px; border-radius: 50%; background: rgba(148,163,184,0.35); }

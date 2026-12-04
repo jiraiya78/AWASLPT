@@ -8,7 +8,8 @@ A simple **static** web app — like a lightweight Maps/Waze HUD — that warns 
 
 - Free map: [Leaflet](https://leafletjs.com/) + [OpenStreetMap](https://www.openstreetmap.org/) tiles
 - Add AWAS cameras with **Menu → Cameras → Add on map**, or long-press the map (saved in **IndexedDB** on the device). Tap a camera to rename it or set its speed limit; removals can be undone
-- First-run welcome guide (safety, location permission, sound check); replay it from Menu → About
+- First-run welcome guide (safety, location permission, sound check, using it with Waze); replay it from Menu → About
+- **Minimize** (map button or Menu → Drive): shrinks the app into a floating Picture-in-Picture tile (speed, limit, next camera, red when alerting) so it keeps running over Waze / Google Maps. Alert chirps and voice play over music and nav voice instead of stopping them. Optional system notification per camera when the app isn't in front. Without PiP support, the app explains split screen instead
 - Menu split into Drive / Cameras / Offline / About tabs
 - **Track** mode: live GPS, estimated speed from `GeolocationCoordinates.speed` or successive fixes
 - Alert within configurable radius (default **1 km**): banner + soft beep
@@ -67,7 +68,7 @@ Add to Home Screen (PWA manifest included). Allow location when using **Track**.
 
 - Straight-line corridor cache (not full turn-by-turn routing)
 - OSM public tiles: fine for demos; heavy production use needs your own tile provider
-- Background tracking may pause when the browser is suspended
+- Phones pause GPS for web apps that are fully hidden: use Minimize (Picture-in-Picture) or split screen to keep alerts running behind another app
 - Speed is an estimate; not a certified speedometer
 
 ## License
