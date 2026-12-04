@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="css/styles.css?v=25" />
+  <link rel="stylesheet" href="css/styles.css?v=26" />
 </head>
 <body>
   <div id="app">
@@ -243,7 +243,11 @@
         <div class="drawer-section">
           <h3>Use with Waze / Google Maps</h3>
           <p class="muted web-only">Minimize shrinks AWAS Alert into a small floating window over your navigation app. For alerts with Waze full screen or the screen off, use the Android app.</p>
-          <p class="muted app-only">Minimize sends AWAS Alert to the background. It keeps tracking (see the "AWAS Alert is running" notification) and speaks alerts over Waze and your music.</p>
+          <p class="muted app-only">Minimize turns AWAS Alert into a small floating window over Waze, showing your speed and the next camera. It keeps tracking and speaks alerts over Waze and your music — even if you close the floating window.</p>
+          <label class="field check app-only">
+            <input type="checkbox" id="autoFloat" />
+            <span>Float over other apps when I leave AWAS Alert</span>
+          </label>
           <div class="btn-row">
             <button type="button" id="btnMinimizeMenu" class="btn primary">Minimize</button>
             <button type="button" id="btnGetApkDrive" class="btn web-only">Get Android app</button>
@@ -334,6 +338,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
-  <script type="module" src="js/app.js?v=25"></script>
+  <script type="module" src="js/app.js?v=26"></script>
 </body>
 </html>

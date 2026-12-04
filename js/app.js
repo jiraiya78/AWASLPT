@@ -41,7 +41,7 @@ import {
   speak,
   warmUpSpeech,
 } from "./audio.js";
-import { miniSupported, prepareMini, enterMini, exitMini, isMiniActive, updateMini } from "./pip.js";
+import { miniSupported, prepareMini, enterMini, exitMini, isMiniActive, updateMini, showMiniOverlay } from "./pip.js";
 import {
   isNative,
   startNativeWatch,
@@ -56,6 +56,9 @@ import {
   requestLocation,
   nativeCurrentPosition,
   onAppResume,
+  enterMiniWindow,
+  setAutoMiniWindow,
+  onMiniWindowChange,
 } from "./native.js";
 
 /** Latest Android app (built by GitHub Actions, see .github/workflows/android.yml). */
@@ -1732,7 +1735,10 @@ function maybeNotifyHidden(nearest, distM, limit) {
 async function minimizeApp() {
   if (isNative) {
     if (state.watchId == null && !state.demoActive) startTracking();
-    nativeMinimize(); // location service keeps alerting in the background
+    if (await enterMiniWindow()) return; // floating window over Waze
+    // Floating windows turned off for the app: just go to the background (still alerting)
+    nativeMinimize();
+    toast("Floating window is off for AWAS Alert (Settings → Apps → AWAS Alert → Picture-in-picture). Alerts keep running in the background.", { duration: 9000 });
     return;
   }
   if (isMiniActive()) {
@@ -2750,6 +2756,19 @@ async function boot() {
   }
   warmUpSpeech();
   if (isNative) {
+    // Floating window (Android Picture-in-Picture): swap the map UI for the mini dashboard
+    onMiniWindowChange((active) => {
+      document.documentElement.classList.toggle("mini-window", active);
+      showMiniOverlay(active);
+    });
+    const autoFloat = document.getElementById("autoFloat");
+    autoFloat.checked = await getMeta("autoFloat", true);
+    setAutoMiniWindow(autoFloat.checked);
+    autoFloat.addEventListener("change", () => {
+      setMeta("autoFloat", autoFloat.checked);
+      setAutoMiniWindow(autoFloat.checked);
+    });
+
     // Back from Android Settings (or anywhere): if GPS was blocked or stopped, try again
     onAppResume(async () => {
       if (state.demoActive || isSheetOpen()) return;
@@ -2826,7 +2845,7 @@ const NATIVE_LOC_TIPS = {
   prompt: "AWAS Alert hasn't been allowed to use your location yet.",
   "services-off": "Your phone's <strong>Location</strong> is switched off. Swipe down from the top of the screen and turn on <em>Location</em>, then come back.",
   error: "Android couldn't report the location permission.",
-  unsupported: "The location plugin is missing from this build.",
+  unsupported: "This build of the app can't reach its location plugin. Please download the latest version.",
 };
 
 function nativeDiagHtml(st) {
@@ -2956,8 +2975,8 @@ async function runOnboarding({ replay = false } = {}) {
   // 4 — running behind Waze / Google Maps
   const canNotify = !isNative && "Notification" in window && Notification.permission === "default";
   const wazeText = isNative
-    ? `<p class="modal-text">Want Waze or Google Maps on the main screen? Tap <strong>Minimize</strong> <span class="kbd-ico" aria-hidden="true">${ONBOARD_ICONS.float}</span> on the map (or just switch apps). AWAS Alert keeps running in the background — you'll see an <em>"AWAS Alert is running"</em> notification — and speaks each camera warning over Waze and your music, even with the screen off.</p>
-       <p class="modal-text muted">Tap the notification to come back. Some phones (Xiaomi, Oppo, Vivo…) also need Battery → <em>No restrictions</em> for AWAS Alert.</p>`
+    ? `<p class="modal-text">Want Waze or Google Maps on the main screen? Tap <strong>Minimize</strong> <span class="kbd-ico" aria-hidden="true">${ONBOARD_ICONS.float}</span> on the map, or just press Home. AWAS Alert becomes a small <strong>floating window</strong> over Waze with your speed and the next camera, and speaks each warning over Waze and your music.</p>
+       <p class="modal-text muted">Drag the window anywhere, tap it to open the app again. Closing it is fine too — the <em>"AWAS Alert is running"</em> notification shows it's still watching, even with the screen off. Some phones (Xiaomi, Oppo, Vivo…) also need Battery → <em>No restrictions</em> for AWAS Alert.</p>`
     : `<p class="modal-text">Want Waze or Google Maps on the main screen? Tap <strong>Minimize</strong> <span class="kbd-ico" aria-hidden="true">${ONBOARD_ICONS.float}</span> on the map. AWAS Alert shrinks into a small floating window with your speed and the next camera.</p>
        <p class="modal-text muted">Phones pause GPS for web pages that aren't on screen, so the floating window and switching apps can stop alerts. ${isAndroidBrowser
          ? "For reliable alerts behind Waze, <strong>install the Android app</strong>."

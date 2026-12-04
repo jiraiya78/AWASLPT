@@ -16,15 +16,16 @@ const Tts = plugin("TextToSpeech");
 const AppP = plugin("App");
 const Notes = plugin("LocalNotifications");
 const Geo = plugin("Geolocation");
+const Mini = plugin("MiniWindow"); // our own plugin: android/app/src/main/java/.../MiniWindowPlugin.java
 
 /** What happened with GPS, for the help sheet (so problems can be reported). */
 export const nativeDiag = {
-  plugins: isNative ? ["BackgroundGeolocation", "Geolocation", "TextToSpeech", "App", "LocalNotifications"]
+  plugins: isNative ? ["BackgroundGeolocation", "Geolocation", "TextToSpeech", "App", "LocalNotifications", "MiniWindow"]
     .filter((n) => Cap?.isPluginAvailable?.(n)) : [],
   permission: "unknown",
   watcher: "not started",
   fixes: 0,
-  lastError: "",
+  lastError: isNative && !Cap?.registerPlugin ? "Capacitor core not loaded (build problem)" : "",
 };
 
 function classifyPermission(s) {
@@ -175,4 +176,27 @@ export function nativeNotify(title, body) {
   Notes.schedule({
     notifications: [{ id: noteId++, title, body, autoCancel: true }],
   }).catch(() => {});
+}
+
+/* ---------- Floating window (Android Picture-in-Picture) ---------- */
+
+/** Shrink the app into a floating window over other apps. @returns {Promise<boolean>} */
+export async function enterMiniWindow() {
+  if (!Mini) return false;
+  try {
+    const r = await Mini.enter();
+    return r?.entered !== false;
+  } catch (err) {
+    nativeDiag.lastError = `floating window: ${err?.message || err}`;
+    return false;
+  }
+}
+
+/** Float automatically when the user presses Home / switches apps. */
+export function setAutoMiniWindow(enabled) {
+  Mini?.setAutoEnter({ enabled }).catch(() => {});
+}
+
+export function onMiniWindowChange(cb) {
+  Mini?.addListener("change", (d) => cb(!!d?.active));
 }
