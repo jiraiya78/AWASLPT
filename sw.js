@@ -1,5 +1,5 @@
 /* AWAS Alert service worker — caches app shell + serves offline map tiles */
-const APP_CACHE = "awas-app-v13";
+const APP_CACHE = "awas-app-v14";
 const TILE_CACHE = "awas-tiles-v1";
 
 const SHELL = [
@@ -14,6 +14,7 @@ const SHELL = [
   "./js/search.js",
   "./js/audio.js",
   "./js/ui.js",
+  "./js/pip.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -81,6 +82,17 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => cached);
       return cached || network;
+    })
+  );
+});
+
+// Tap on a camera notification → bring the app back to the front
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const win = list.find((c) => "focus" in c);
+      return win ? win.focus() : self.clients.openWindow("./");
     })
   );
 });
