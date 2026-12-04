@@ -994,6 +994,14 @@ body {
 }
 .onboard-art .ico { width: 34px; height: 34px; }
 .onboard-art.red { background: rgba(225, 29, 72, 0.18); color: #fb7185; }
+/* Android floating window: only the mini dashboard */
+.mini-overlay {
+  position: fixed; inset: 0; z-index: 100000;
+  background: #0b1220;
+  display: grid; place-items: center;
+}
+.mini-overlay canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+html.mini-window .modal-scrim, html.mini-window .modal-sheet, html.mini-window .toast-region { display: none !important; }
 .diag { margin-top: 10px; font-size: 0.82rem; color: var(--muted, #94a3b8); }
 .diag summary { cursor: pointer; }
 .diag pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; padding: 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.3); font-size: 0.78rem; }

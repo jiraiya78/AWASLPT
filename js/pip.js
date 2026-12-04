@@ -33,13 +33,18 @@ export function isMiniActive() {
   return active;
 }
 
-function ensure() {
-  if (video) return;
+function ensureCanvas() {
+  if (canvas) return;
   canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   ctx = canvas.getContext("2d");
   draw();
+}
+
+function ensure() {
+  if (video) return;
+  ensureCanvas();
 
   video = document.createElement("video");
   video.muted = true;
@@ -107,6 +112,35 @@ export async function enterMini(onLeave) {
   // Redraw every second: keeps the stream fresh and shows a stale-GPS warning
   tick = setInterval(draw, 1000);
   return true;
+}
+
+/* ---------- Android app: the whole app floats (Picture-in-Picture) ---------- */
+
+let overlay = null;
+let overlayTick = null;
+
+/**
+ * Show / hide the mini dashboard as a full-window layer. Used while the Android app
+ * is in its floating window, where the normal map UI would be far too small.
+ */
+export function showMiniOverlay(on) {
+  if (on) {
+    ensureCanvas();
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.className = "mini-overlay";
+      overlay.setAttribute("aria-hidden", "true");
+    }
+    overlay.appendChild(canvas);
+    document.body.appendChild(overlay);
+    draw();
+    clearInterval(overlayTick);
+    overlayTick = setInterval(draw, 1000);
+  } else {
+    clearInterval(overlayTick);
+    overlayTick = null;
+    overlay?.remove();
+  }
 }
 
 export async function exitMini() {
