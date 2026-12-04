@@ -51,6 +51,11 @@ import {
   nativeNotify,
   nativeNotifyPermission,
   nativeStopSpeaking,
+  nativeDiag,
+  locationStatus,
+  requestLocation,
+  nativeCurrentPosition,
+  onAppResume,
 } from "./native.js";
 
 /** Latest Android app (built by GitHub Actions, see .github/workflows/android.yml). */
@@ -1994,16 +1999,7 @@ function startTracking() {
   };
 
   if (isNative) {
-    // Android app: foreground location service, keeps running behind Waze / screen off
-    state.watchId = "native-pending";
-    // Android 13+: the "AWAS Alert is running" notification needs this permission
-    nativeNotifyPermission()
-      .then(() => startNativeWatch((fix) => onFix(fix, fix.speed), onError))
-      .then((id) => {
-        if (state.watchId === "native-pending") state.watchId = id;
-        else stopNativeWatch(id); // stopped while starting
-      })
-      .catch((err) => onError({ message: err?.message }));
+    startNativeTracking(onFix, onError);
     return;
   }
 
@@ -2029,6 +2025,75 @@ function startTracking() {
       timeout: 15000,
     }
   );
+}
+
+/** Plain-language status for each location problem in the Android app. */
+const NATIVE_GPS_MSG = {
+  "services-off": ["Phone Location is off — tap", "Turn on Location in your phone's quick settings, then come back."],
+  denied: ["Location blocked — tap", "AWAS Alert isn't allowed to use location. Tap the red status to fix it."],
+  prompt: ["Location not allowed — tap", "Tap the red status and allow location."],
+};
+
+/**
+ * Android app: check the phone's Location switch and the permission first, then start the
+ * foreground location service. Each failure gets a specific message instead of "Finding GPS…".
+ */
+async function startNativeTracking(onFix, onError) {
+  state.watchId = "native-pending";
+  const fail = (key) => {
+    state.watchId = null;
+    state.tracking = false;
+    state.gpsError = true;
+    const [status, hint] = NATIVE_GPS_MSG[key];
+    setStatus(status, "err");
+    el.hint.textContent = hint;
+  };
+
+  let st = await locationStatus();
+  if (st.state === "prompt") st = await requestLocation();
+  if (state.watchId !== "native-pending") return; // stopped meanwhile
+  if (NATIVE_GPS_MSG[st.state]) return fail(st.state);
+  if (st.state === "approximate") {
+    toast("Precise location is off, so camera distances can be wrong. Tap the status to fix it.", { duration: 8000 });
+  }
+
+  // Android 13+: the "AWAS Alert is running" notification needs this — but never wait forever
+  await Promise.race([nativeNotifyPermission(), new Promise((r) => setTimeout(r, 8000))]);
+  if (state.watchId !== "native-pending") return;
+
+  nativeDiag.watcher = "starting";
+  let id;
+  try {
+    id = await startNativeWatch((fix) => onFix(fix, fix.speed), onError);
+  } catch (err) {
+    nativeDiag.watcher = "failed";
+    nativeDiag.lastError = err?.message || String(err);
+    onError({ message: nativeDiag.lastError });
+    return;
+  }
+  if (state.watchId !== "native-pending") {
+    stopNativeWatch(id);
+    return;
+  }
+  state.watchId = id;
+  nativeDiag.watcher = id ? "running" : "no id";
+
+  // Watcher silent after 20 s (indoors, slow first fix): try a one-shot position so the user sees something
+  const startedAt = Date.now();
+  setTimeout(async () => {
+    if (state.watchId !== id || (state.lastFixAt || 0) > startedAt) return;
+    nativeDiag.watcher = "running, no fix after 20 s";
+    try {
+      const fix = await nativeCurrentPosition();
+      if (state.watchId === id && !((state.lastFixAt || 0) > startedAt)) onFix(fix, fix.speed);
+    } catch (err) {
+      nativeDiag.lastError = err?.message || String(err);
+      if (!state.position) {
+        setStatus("No GPS fix — tap", "err");
+        el.hint.textContent = "No GPS signal yet. Go outdoors or near a window. Tap the red status for details.";
+      }
+    }
+  }, 20000);
 }
 
 function stopTracking() {
@@ -2684,6 +2749,21 @@ async function boot() {
     prepareMini();
   }
   warmUpSpeech();
+  if (isNative) {
+    // Back from Android Settings (or anywhere): if GPS was blocked or stopped, try again
+    onAppResume(async () => {
+      if (state.demoActive || isSheetOpen()) return;
+      if (!(state.gpsError || state.watchId == null)) return;
+      const st = await locationStatus();
+      if (st.state === "granted" || st.state === "approximate") {
+        stopTracking();
+        startTracking();
+      } else if (NATIVE_GPS_MSG[st.state]) {
+        setStatus(NATIVE_GPS_MSG[st.state][0], "err");
+        el.hint.textContent = NATIVE_GPS_MSG[st.state][1];
+      }
+    });
+  }
 }
 
 /** Keep the web app open on Android/browser Back — close panels first, never exit. */
@@ -2738,20 +2818,46 @@ function testAlertSound() {
   setTimeout(() => speak("Approaching Speed Camera", Math.max(0.5, state.alertVolume)), 350);
 }
 
+/** Advice per location state in the Android app (also used by onboarding). */
+const NATIVE_LOC_TIPS = {
+  granted: "✓ Location is allowed.",
+  approximate: "Location is allowed, but <strong>Precise location is off</strong>, so camera distances can be off by kilometres. Open settings → <em>Permissions → Location</em> → turn on <em>Use precise location</em>.",
+  denied: "Location is blocked for AWAS Alert. Open settings → <em>Permissions → Location</em> → choose <em>Allow only while using the app</em> (or <em>Allow all the time</em>) and turn on <em>Use precise location</em>. Then come back.",
+  prompt: "AWAS Alert hasn't been allowed to use your location yet.",
+  "services-off": "Your phone's <strong>Location</strong> is switched off. Swipe down from the top of the screen and turn on <em>Location</em>, then come back.",
+  error: "Android couldn't report the location permission.",
+  unsupported: "The location plugin is missing from this build.",
+};
+
+function nativeDiagHtml(st) {
+  const d = nativeDiag;
+  const ago = state.lastFixAt ? `${Math.round((Date.now() - state.lastFixAt) / 1000)} s ago` : "never";
+  return `<details class="diag"><summary>Details for support</summary><pre>permission: ${escapeHtml(st.state)}${st.detail ? ` (${escapeHtml(st.detail)})` : ""}
+watcher: ${escapeHtml(d.watcher)}
+fixes: ${d.fixes} · last fix: ${ago}
+last error: ${escapeHtml(d.lastError || "none")}
+plugins: ${escapeHtml(d.plugins.join(", ") || "none")}</pre></details>`;
+}
+
 async function showGpsHelp() {
   if (isNative) {
+    const st = await locationStatus();
+    const action =
+      st.state === "prompt" ? { label: "Allow location", value: "allow", kind: "primary" }
+      : st.state === "denied" || st.state === "approximate" ? { label: "Open settings", value: "settings", kind: "primary" }
+      : { label: "Try again", value: "retry", kind: "primary" };
     const c = await showSheet({
-      title: "Location is needed",
-      body: `<p class="modal-text">AWAS Alert uses your GPS position to warn you before each camera. Nothing leaves your phone.</p>
-        <p class="modal-text">Open the app settings → <strong>Permissions → Location</strong> → <em>Allow only while using the app</em> (or <em>Allow all the time</em>). Also allow <strong>Notifications</strong>, so Android can keep the app tracking in the background.</p>`,
-      actions: [
-        { label: "Try again", value: "retry", kind: "ghost" },
-        { label: "Open settings", value: "settings", kind: "primary" },
-      ],
+      title: st.state === "granted" ? "Waiting for GPS" : "Location is needed",
+      body: `<p class="modal-text">${NATIVE_LOC_TIPS[st.state] || NATIVE_LOC_TIPS.error}</p>
+        ${st.state === "granted" ? '<p class="modal-text">If it still says "Finding GPS", go outdoors or near a window — the first fix can take a minute.</p>' : ""}
+        ${nativeDiagHtml(st)}`,
+      actions: [{ label: "Close", value: null, kind: "ghost" }, action],
       dismissValue: null,
     });
-    if (c === "settings") openNativeSettings();
-    else if (c === "retry") {
+    if (c === "settings") {
+      openNativeSettings(); // tracking restarts by itself when the app comes back
+    } else if (c === "allow" || c === "retry") {
+      if (c === "allow") await requestLocation();
       stopTracking();
       startTracking();
     }
@@ -2827,7 +2933,8 @@ async function runOnboarding({ replay = false } = {}) {
     ],
     dismissValue: "later",
   });
-  const allowGps = r === "allow";
+  let allowGps = r === "allow";
+  if (isNative && allowGps) allowGps = await nativeLocationOnboarding(N);
   if (allowGps) startTracking();
 
   // 3 — sound check (also unlocks audio on iOS/Android)
@@ -2881,6 +2988,64 @@ async function runOnboarding({ replay = false } = {}) {
   });
   await finishOnboarding(replay, allowGps);
   if (r === "demo") startDemo();
+}
+
+/**
+ * Android app: keep helping until location is really usable (permission, precise, Location switch).
+ * @returns {Promise<boolean>} true to start tracking
+ */
+async function nativeLocationOnboarding(N) {
+  for (let guard = 0; guard < 12; guard++) {
+    let st = await locationStatus();
+    if (st.state === "prompt") st = await requestLocation(); // Android's own dialog
+    if (st.state === "granted") return true;
+    const actions =
+      st.state === "approximate"
+        ? [
+            { label: "Continue anyway", value: "go", kind: "ghost" },
+            { label: "Open settings", value: "settings", kind: "primary" },
+          ]
+        : st.state === "denied"
+          ? [
+              { label: "Skip", value: "skip", kind: "ghost" },
+              { label: "Check again", value: "check", kind: "ghost" },
+              { label: "Open settings", value: "settings", kind: "primary" },
+            ]
+          : [
+              { label: "Skip", value: "skip", kind: "ghost" },
+              { label: "Check again", value: "check", kind: "primary" },
+            ];
+    const c = await showSheet({
+      title: st.state === "approximate" ? "Turn on precise location" : "Location is still off",
+      body: `<div class="onboard-step">
+          <div class="onboard-art">${ONBOARD_ICONS.pin}</div>
+          <p class="modal-text">${NATIVE_LOC_TIPS[st.state] || NATIVE_LOC_TIPS.error}</p>
+          ${onboardDots(1, N)}
+        </div>`,
+      actions,
+      dismissValue: "skip",
+    });
+    if (c === "skip") return false;
+    if (c === "go") return true;
+    if (c === "settings") {
+      openNativeSettings();
+      await new Promise((res) => {
+        // Wait until the user comes back from Settings, then check again
+        const back = () => {
+          if (document.visibilityState === "visible") {
+            document.removeEventListener("visibilitychange", back);
+            res();
+          }
+        };
+        document.addEventListener("visibilitychange", back);
+        setTimeout(() => {
+          document.removeEventListener("visibilitychange", back);
+          res();
+        }, 120000);
+      });
+    }
+  }
+  return false;
 }
 
 async function finishOnboarding(replay, startGps = true) {
