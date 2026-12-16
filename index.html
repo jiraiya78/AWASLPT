@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="css/styles.css?v=27" />
+  <link rel="stylesheet" href="css/styles.css?v=28" />
 </head>
 <body>
   <div id="app">
@@ -329,6 +329,8 @@
           <p class="muted web-only">Recommended on Android: the app keeps alerting while Waze is full screen or the screen is off. After downloading, open the file and allow installing from your browser.</p>
           <button type="button" id="btnInstallMenu" class="btn web-only">Install web version</button>
           <p id="installHint" class="muted web-only">Adds AWAS Alert to your Android home screen (Chrome).</p>
+          <button type="button" id="btnCheckUpdate" class="btn primary app-only">Check for updates</button>
+          <p id="appVersion" class="muted app-only"></p>
           <button type="button" id="btnReplayIntro" class="btn">Show welcome guide</button>
         </div>
         <div class="drawer-section">
@@ -343,6 +345,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
-  <script type="module" src="js/app.js?v=27"></script>
+  <script type="module" src="js/app.js?v=28"></script>
 </body>
 </html>

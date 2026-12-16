@@ -5,6 +5,13 @@ Repo: github.com/jiraiya78/AWASLPT. Pushing to `main` deploys Pages and builds t
 
 ## Progress
 
+### 2026-12-16 — v1.2.0
+
+- Android app checks for a newer build on start and resume (at most every 6 h): dialog when parked, short notice while driving; "Later" silences that build. Manual "Check for updates" button and version in Menu → About.
+- Source of truth: "build N" in the `android-latest` release notes (`js/update.js`). Keep that wording in `android.yml`.
+- Phones on build 14 or older must install this version by hand once.
+- Verified in a browser with a simulated app plugin; **not verified** on a phone (App.getInfo, APK link opening the browser).
+
 ### 2026-12-16 — v1.1.0
 
 - Next camera follows the direction of movement. A passed camera stays until 200 m past (alert sound stops once behind), then the next one shows. Logic in `js/ahead.js`.
@@ -28,6 +35,7 @@ Repo: github.com/jiraiya78/AWASLPT. Pushing to `main` deploys Pages and builds t
 ```
 index.html, css/styles.css   UI
 js/app.js                    main app: map, HUD, alerts, demo, menu
+js/update.js                 Android update check
 js/ahead.js                  which camera is next (direction, passed cameras)
 js/geo.js, js/routing.js     distance / bearing / OSRM routes
 js/audio.js                  alert beep and voice

@@ -34,6 +34,7 @@ import {
 } from "./routing.js";
 import { createTracker, pickNextCamera, travelSign } from "./ahead.js";
 import { searchPlaces } from "./search.js";
+import { latestBuild } from "./update.js";
 import { showSheet, confirmSheet, infoSheet, toast, isSheetOpen } from "./ui.js";
 import {
   startAlertLoop,
@@ -60,6 +61,7 @@ import {
   enterMiniWindow,
   setAutoMiniWindow,
   onMiniWindowChange,
+  nativeAppInfo,
 } from "./native.js";
 
 /** Latest Android app (built by GitHub Actions, see .github/workflows/android.yml). */
@@ -1856,6 +1858,69 @@ function downloadApk() {
   toast("Downloading the app… When done, open the file and allow installing from this source.", { duration: 9000 });
 }
 
+/* ---------- App updates (Android) ---------- */
+
+const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+let lastUpdateCheck = 0;
+
+/**
+ * Compare the installed build with the latest published one.
+ * Automatic checks stay quiet unless there is a new build the user hasn't put off.
+ */
+async function checkForUpdate({ manual = false } = {}) {
+  if (!manual && Date.now() - lastUpdateCheck < UPDATE_CHECK_EVERY_MS) return;
+  const btn = document.getElementById("btnCheckUpdate");
+  btn.disabled = true;
+  try {
+    const info = await nativeAppInfo();
+    if (!info?.build) throw new Error("Installed version unknown");
+    const latest = await latestBuild();
+    lastUpdateCheck = Date.now();
+    if (latest <= info.build) {
+      if (manual) toast(`You have the latest version (${info.version}).`);
+      return;
+    }
+    if (!manual && (await getMeta("updateSkippedBuild", 0)) >= latest) return;
+
+    // Never cover the map with a dialog while driving
+    const moving = (state.position?.speed || 0) > 3;
+    const busy = moving || isSheetOpen() || el.app.classList.contains("alerting")
+      || document.documentElement.classList.contains("mini-window");
+    if (!manual && busy) {
+      toast("A new version of AWAS Alert is available. Download it from Menu → About when parked.", { duration: 8000 });
+      return;
+    }
+    const choice = await showSheet({
+      title: "Update available",
+      body: `<p class="modal-text">A newer AWAS Alert is ready (build ${latest}; you have ${info.build}). Download it, then open the file to install.</p>`,
+      actions: [
+        { label: "Later", value: "later", kind: "ghost" },
+        { label: "Download", value: "download", kind: "primary" },
+      ],
+      dismissValue: "later",
+    });
+    if (choice === "download") downloadApk();
+    else await setMeta("updateSkippedBuild", latest);
+  } catch (err) {
+    console.warn(err);
+    if (manual) toast("Couldn't check for updates. Check your internet connection and try again.");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function setupUpdateCheck() {
+  document.getElementById("btnCheckUpdate").addEventListener("click", () => {
+    openDrawer(false);
+    checkForUpdate({ manual: true });
+  });
+  const info = await nativeAppInfo();
+  if (info) document.getElementById("appVersion").textContent = `Version ${info.version}`;
+  onAppResume(() => checkForUpdate());
+  // First run: don't stack on top of the welcome guide
+  if (await getMeta("onboarded", false)) checkForUpdate();
+}
+
 /** Tell the user when alerts paused because the app was hidden without Minimize. */
 function setupBackgroundWatch() {
   let hiddenAt = 0;
@@ -2857,6 +2922,7 @@ async function boot() {
       showMiniOverlay(active);
     });
     const autoFloat = document.getElementById("autoFloat");
+    setupUpdateCheck();
     autoFloat.checked = await getMeta("autoFloat", true);
     setAutoMiniWindow(autoFloat.checked);
     autoFloat.addEventListener("change", () => {

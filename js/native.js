@@ -86,6 +86,16 @@ export async function nativeCurrentPosition() {
   };
 }
 
+/** Installed version, e.g. {version: "1.2.15", build: 15}; null if unknown. */
+export async function nativeAppInfo() {
+  try {
+    const info = await AppP?.getInfo();
+    return info ? { version: info.version, build: Number(info.build) } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Called when the app comes back to the front (e.g. after the user changed settings). */
 export function onAppResume(cb) {
   AppP?.addListener?.("resume", cb);

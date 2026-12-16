@@ -1,5 +1,5 @@
 /* AWAS Alert service worker — caches app shell + serves offline map tiles */
-const APP_CACHE = "awas-app-v18";
+const APP_CACHE = "awas-app-v19";
 const TILE_CACHE = "awas-tiles-v1";
 
 const SHELL = [
@@ -9,6 +9,7 @@ const SHELL = [
   "./js/app.js",
   "./js/geo.js",
   "./js/ahead.js",
+  "./js/update.js",
   "./js/storage.js",
   "./js/offline.js",
   "./js/routing.js",
