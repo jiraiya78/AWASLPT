@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <link rel="stylesheet" href="css/styles.css?v=26" />
+  <link rel="stylesheet" href="css/styles.css?v=27" />
 </head>
 <body>
   <div id="app">
@@ -115,7 +115,7 @@
     <section class="hud" id="hud" aria-label="Driving info">
       <div class="hud-main">
         <div class="hud-cam">
-          <span class="label">Next camera</span>
+          <span class="label" id="camLabel">Next camera</span>
           <strong class="hud-dist" id="nextDist">—</strong>
           <span class="hud-meta"><span id="nextCamName">Waiting for GPS…</span><span id="nextEtaWrap"> · <span id="nextEta">—</span></span></span>
         </div>
@@ -128,6 +128,11 @@
             <span id="limitVal">—</span>
           </div>
         </div>
+      </div>
+      <div class="cam-nav">
+        <button type="button" id="btnCamPrev" class="btn" aria-label="Previous camera">‹ Prev</button>
+        <button type="button" id="btnCamLive" class="btn primary hidden">Back to live</button>
+        <button type="button" id="btnCamNext" class="btn" aria-label="Next camera in list">Next ›</button>
       </div>
       <div class="approach" id="approach" data-level="0" role="meter" aria-label="Camera approach" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0">
         <span class="seg"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span>
@@ -223,8 +228,8 @@
             </div>
           </label>
           <label class="field">
-            <span>Alert volume <span id="volumeLabel">70%</span></span>
-            <input type="range" id="alertVolume" min="0" max="100" value="70" />
+            <span>Alert volume <span id="volumeLabel">100%</span></span>
+            <input type="range" id="alertVolume" min="0" max="100" value="100" />
           </label>
           <label class="field">
             <span>Map style</span>
@@ -338,6 +343,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js"></script>
-  <script type="module" src="js/app.js?v=26"></script>
+  <script type="module" src="js/app.js?v=27"></script>
 </body>
 </html>

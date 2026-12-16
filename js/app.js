@@ -32,6 +32,7 @@ import {
   routeHeadingDegrees,
   progressAlongPolyline,
 } from "./routing.js";
+import { createTracker, pickNextCamera, travelSign } from "./ahead.js";
 import { searchPlaces } from "./search.js";
 import { showSheet, confirmSheet, infoSheet, toast, isSheetOpen } from "./ui.js";
 import {
@@ -92,6 +93,10 @@ const el = {
   hud: document.getElementById("hud"),
   btnCamsAhead: document.getElementById("btnCamsAhead"),
   camsAheadText: document.getElementById("camsAheadText"),
+  camLabel: document.getElementById("camLabel"),
+  btnCamPrev: document.getElementById("btnCamPrev"),
+  btnCamNext: document.getElementById("btnCamNext"),
+  btnCamLive: document.getElementById("btnCamLive"),
   defaultLimit: document.getElementById("defaultLimit"),
   mapTheme: document.getElementById("mapTheme"),
   routePickerDest: document.getElementById("routePickerDest"),
@@ -164,7 +169,12 @@ const state = {
   routePoints: [],
   routeLine: null,
   alertRadiusM: DEFAULT_ALERT_KM * 1000,
-  alertVolume: 0.7,
+  alertVolume: 1,
+  course: null, // direction of movement (deg), held while stopped
+  courseAnchor: null,
+  tracker: createTracker(), // which cameras we have already passed
+  liveCamId: null,
+  browse: null, // { id, timer, liveAtStart } while scrolling through cameras
   alertSilenced: false,
   map: null,
   userMarker: null,
@@ -1071,28 +1081,11 @@ function camerasAlongRoute(routePoints) {
     along.push({
       cam,
       offsetM: off,
-      alongM: distanceAlongPolyline(cam, routePoints),
+      alongM: progressAlongPolyline(cam, routePoints).alongM,
     });
   }
   along.sort((a, b) => a.alongM - b.alongM);
   return along;
-}
-
-function distanceAlongPolyline(point, polyline) {
-  let best = Infinity;
-  let bestAlong = 0;
-  let traveled = 0;
-  for (let i = 0; i < polyline.length; i++) {
-    const d = distanceMeters(point, polyline[i]);
-    if (d < best) {
-      best = d;
-      bestAlong = traveled;
-    }
-    if (i < polyline.length - 1) {
-      traveled += distanceMeters(polyline[i], polyline[i + 1]);
-    }
-  }
-  return bestAlong;
 }
 
 function renderRouteCameras() {
@@ -1446,6 +1439,13 @@ function applyPosition(fix, reportedSpeed = null) {
   };
   next.speed = estimateSpeed(state.position, next, reportedSpeed);
 
+  // Direction of travel over a 20 m baseline, so GPS jitter can't spin it
+  if (!state.courseAnchor) state.courseAnchor = next;
+  else if (next.speed > 1.5 && distanceMeters(state.courseAnchor, next) >= 20) {
+    state.course = bearingDegrees(state.courseAnchor, next);
+    state.courseAnchor = next;
+  }
+
   // Travel direction = where the car is actually moving (Waze-style).
   // Route bearing is only a fallback when nearly stopped — and must agree
   // with recent motion, otherwise it points the wrong way along the road.
@@ -1468,8 +1468,7 @@ function applyPosition(fix, reportedSpeed = null) {
     routePts?.length >= 2 ? routeHeadingDegrees(next, routePts, 25) : null;
   if (
     routeHdg != null &&
-    state.heading != null &&
-    Math.abs(angleDelta(state.heading, routeHdg)) > 90
+    Math.abs(angleDelta(state.course ?? moveHdg ?? state.heading, routeHdg)) > 90
   ) {
     // Polyline order opposite to travel — flip so arrow stays parallel to driving
     routeHdg = normDeg(routeHdg + 180);
@@ -1485,6 +1484,8 @@ function applyPosition(fix, reportedSpeed = null) {
     } else {
       newHdg = moveHdg; // trust real motion
     }
+  } else if (state.course != null) {
+    newHdg = null; // stopped or crawling: keep the last direction
   } else if (gpsHdg != null) {
     newHdg = gpsHdg;
   } else if (routeHdg != null) {
@@ -1570,22 +1571,84 @@ async function rerouteFromCurrent(statusMsg = "Rerouting…") {
   }
 }
 
-function pickNearestRelevant(pos) {
-  const routePts = state.selectedRoute?.points;
-  if (!routePts?.length) return nearestCamera(pos, state.cameras);
+function nextCamera(pos) {
+  return pickNextCamera({
+    pos,
+    course: state.course,
+    cameras: state.cameras,
+    route: state.selectedRoute?.points,
+    corridorM: ROUTE_CAM_CORRIDOR_M,
+    tracker: state.tracker,
+  });
+}
 
-  const along = [];
-  for (const cam of state.cameras) {
-    const off = distanceToPolyline(cam, routePts);
-    if (off <= ROUTE_CAM_CORRIDOR_M) {
-      along.push({ cam, distance: distanceMeters(pos, cam) });
-    }
+/** Forget direction and passed cameras (position jumps: demo start / stop). */
+function resetDirection() {
+  state.course = null;
+  state.courseAnchor = null;
+  state.tracker = createTracker();
+}
+
+/* ---------- Scroll through cameras ---------- */
+
+const BROWSE_TIMEOUT_MS = 12000;
+
+/** All cameras in driving order: along the route, else along LPT1/LPT2. */
+function browseList() {
+  let line = state.selectedRoute?.points;
+  let list = line?.length >= 2 ? camerasAlongRoute(line).map((a) => a.cam) : [];
+  if (!list.length) {
+    line = LPT_CAMERAS;
+    list = state.cameras
+      .map((cam) => ({ cam, at: progressAlongPolyline(cam, line).alongM }))
+      .sort((a, b) => a.at - b.at)
+      .map((a) => a.cam);
   }
-  if (along.length) {
-    along.sort((a, b) => a.distance - b.distance);
-    return along[0];
-  }
-  return nearestCamera(pos, state.cameras);
+  if (state.position && travelSign(state.position, state.course, line) < 0) list.reverse();
+  return list;
+}
+
+function browseStep(step) {
+  const list = browseList();
+  if (!list.length) return;
+  const currentId = state.browse?.id ?? state.liveCamId;
+  let i = list.findIndex((c) => c.id === currentId);
+  if (i < 0) i = step > 0 ? -1 : list.length;
+  const cam = list[Math.max(0, Math.min(list.length - 1, i + step))];
+  clearTimeout(state.browse?.timer);
+  state.browse = {
+    id: cam.id,
+    liveAtStart: state.browse ? state.browse.liveAtStart : state.liveCamId,
+    timer: setTimeout(() => endBrowse(), BROWSE_TIMEOUT_MS),
+  };
+  setFollow(false);
+  state.map.setView([cam.lat, cam.lng], 15, { animate: false });
+  updateHud();
+}
+
+function endBrowse({ follow = true } = {}) {
+  if (!state.browse) return;
+  clearTimeout(state.browse.timer);
+  state.browse = null;
+  if (follow) setFollow(true, true);
+  updateHud();
+}
+
+/** While scrolling, the camera card shows the picked camera instead of the next one. */
+function renderBrowse() {
+  const list = state.browse ? browseList() : [];
+  const i = list.findIndex((c) => c.id === state.browse?.id);
+  el.btnCamLive.classList.toggle("hidden", i < 0);
+  el.btnCamPrev.disabled = !state.cameras.length || i === 0;
+  el.btnCamNext.disabled = !state.cameras.length || (i >= 0 && i === list.length - 1);
+  if (i < 0) return;
+  const cam = list[i];
+  const d = state.position ? distanceMeters(state.position, cam) : null;
+  el.camLabel.textContent = `Camera ${i + 1} of ${list.length}`;
+  el.nextDist.textContent = d == null ? "—" : formatDistance(d);
+  el.nextCamName.textContent = cam.name || "AWAS camera";
+  el.nextEtaWrap.classList.add("hidden");
+  setLimitSign(cameraLimit(cam));
 }
 
 function cameraLimit(cam) {
@@ -1635,16 +1698,25 @@ function setLimitSign(limit) {
 }
 
 function updateHud() {
+  updateLiveHud();
+  renderBrowse();
+}
+
+function updateLiveHud() {
   const radius = state.alertRadiusM;
   const pos = state.position;
 
-  if (!pos || !state.cameras.length) {
+  const nearest = pos && state.cameras.length ? nextCamera(pos) : null;
+  el.camLabel.textContent = "Next camera";
+
+  if (!nearest) {
+    state.liveCamId = null;
     el.nextDist.textContent = "—";
     el.nextEta.textContent = "—";
     el.nextEtaWrap.classList.add("hidden");
-    el.nextCamName.textContent = state.cameras.length
-      ? "Waiting for GPS…"
-      : "No cameras loaded";
+    el.nextCamName.textContent = !state.cameras.length
+      ? "No cameras loaded"
+      : pos ? "No camera ahead" : "Waiting for GPS…";
     setSpeedDisplay(pos, null);
     setLimitSign(null);
     setApproach(0);
@@ -1652,19 +1724,27 @@ function updateHud() {
     stopAlertSound();
     resetVoiceAlerts();
     updateCamsAhead(pos);
+    setSpeedDisplay(pos, null);
     updateMini({
       speedKmh: pos ? Math.round(Math.max(0, pos.speed || 0) * 3.6) : null,
       limitKmh: null,
       distM: null,
       alerting: false,
-      status: state.cameras.length ? (state.gpsError ? "No GPS" : "Waiting for GPS…") : "No cameras loaded",
+      status: !state.cameras.length ? "No cameras loaded"
+        : state.gpsError ? "No GPS" : pos ? "No camera ahead" : "Waiting for GPS…",
       fixAt: pos ? state.lastFixAt : null,
     });
     return;
   }
 
-  const nearest = pickNearestRelevant(pos);
+  // A new camera gets its own alert, even if the last one was muted
+  if (state.liveCamId !== nearest.cam.id) state.alertSilenced = false;
+  state.liveCamId = nearest.cam.id;
   const d = nearest.distance;
+  const alerting = d <= radius && !nearest.behind;
+  if (nearest.behind) el.camLabel.textContent = "Just passed";
+  // An alert starting for another camera takes the screen back from browsing
+  if (state.browse && alerting && state.browse.liveAtStart !== nearest.cam.id) endBrowse();
   const limit = cameraLimit(nearest.cam);
   el.nextDist.textContent = formatDistance(d);
   el.nextEta.textContent = formatEta(d, pos.speed);
@@ -1673,11 +1753,11 @@ function updateHud() {
   setSpeedDisplay(pos, limit);
   setLimitSign(limit);
 
-  const level = approachLevel(d, radius);
+  const level = alerting ? approachLevel(d, radius) : 0;
   setApproach(level, level === 0);
   updateCamsAhead(pos);
 
-  if (d <= radius) {
+  if (alerting) {
     setAlertState(nearest, level);
     el.alertTitle.textContent = `AWAS in ${formatDistance(d)}`;
     const limitTxt = limit ? ` · limit ${limit.kmh}${limit.assumed ? "?" : ""}` : "";
@@ -1698,7 +1778,7 @@ function updateHud() {
     limitAssumed: !!limit?.assumed,
     distM: d,
     camName: nearest.cam.name,
-    alerting: d <= radius,
+    alerting,
     fixAt: state.lastFixAt,
   });
 }
@@ -1852,7 +1932,8 @@ function updateCamsAhead(pos) {
   }
   const along = camerasAlongRoute(routePts);
   const me = pos ? progressAlongPolyline(pos, routePts).alongM : 0;
-  const ahead = along.filter((a) => a.alongM >= me - 30);
+  const sign = pos ? travelSign(pos, state.course, routePts) : 1;
+  const ahead = along.filter((a) => sign * (a.alongM - me) >= -30);
   const n = ahead.length;
   el.camsAheadText.textContent =
     n === 0 ? "No cameras ahead" : `${n} camera${n === 1 ? "" : "s"} ahead`;
@@ -1861,7 +1942,7 @@ function updateCamsAhead(pos) {
 
   for (const li of el.routeCamList.children) {
     const a = Number(li.dataset.along);
-    if (Number.isFinite(a)) li.classList.toggle("passed", a < me - 30);
+    if (Number.isFinite(a)) li.classList.toggle("passed", sign * (a - me) < -30);
   }
 }
 
@@ -1935,14 +2016,11 @@ function stopAlertSound() {
 
 function applyVolume() {
   if (state.alertSilenced) return;
-  // Restart loop so new volume applies; uses soft transient chirps
+  // Restart loop so the new volume applies
   stopAlertLoop();
   // Only restart if still inside alert zone
-  if (state.position && state.cameras.length) {
-    const nearest = pickNearestRelevant(state.position);
-    if (nearest && nearest.distance <= state.alertRadiusM && state.alertVolume > 0) {
-      startAlertLoop(state.alertVolume);
-    }
+  if (el.app.classList.contains("alerting") && state.alertVolume > 0) {
+    startAlertLoop(state.alertVolume);
   }
 }
 
@@ -2184,6 +2262,8 @@ async function startDemo() {
     accuracy: 10,
   };
 
+  resetDirection();
+  state.position = null;
   state.demoActive = true;
   syncDemoButton();
   setDemoSpeedVisible(true);
@@ -2240,6 +2320,8 @@ function startDemoTowardCamera() {
   );
   state.demoPos = { lat: start.lat, lng: start.lng };
   state.demoPath = null;
+  resetDirection();
+  state.position = null;
   state.demoActive = true;
   syncDemoButton();
   setDemoSpeedVisible(true);
@@ -2283,6 +2365,7 @@ function stopDemo({ resumeGps = true } = {}) {
   const wasDemo = state.demoActive;
   state.demoActive = false;
   state.demoPath = null;
+  if (wasDemo) resetDirection();
   setDemoSpeedVisible(false);
   syncDemoButton();
   if (wasDemo && resumeGps) startTracking();
@@ -2426,7 +2509,13 @@ function wireUi() {
   document.getElementById("btnCloseDrawer").addEventListener("click", () => openDrawer(false));
   el.scrim.addEventListener("click", () => openDrawer(false));
 
-  el.btnFollow.addEventListener("click", () => centerOnCar());
+  el.btnFollow.addEventListener("click", () => {
+    endBrowse({ follow: false });
+    centerOnCar();
+  });
+  el.btnCamPrev.addEventListener("click", () => browseStep(-1));
+  el.btnCamNext.addEventListener("click", () => browseStep(1));
+  el.btnCamLive.addEventListener("click", () => endBrowse());
   el.btnMinimize.addEventListener("click", minimizeApp);
   document.getElementById("btnGetApk").addEventListener("click", downloadApk);
   document.getElementById("btnGetApkDrive").addEventListener("click", downloadApk);
@@ -2684,7 +2773,13 @@ async function boot() {
   el.alertRadiusKm.value = radiusKm;
   state.alertRadiusM = Number(radiusKm) * 1000;
 
-  const vol = await getMeta("alertVolume", 70);
+  let vol = await getMeta("alertVolume", 100);
+  // v1.1: the alert was too quiet, so start everyone (except muted) at full once
+  if (!(await getMeta("alertVolumeMigratedV2", false))) {
+    if (Number(vol) > 0) vol = 100;
+    await setMeta("alertVolume", vol);
+    await setMeta("alertVolumeMigratedV2", true);
+  }
   el.alertVolume.value = vol;
   state.alertVolume = Number(vol) / 100;
   el.volumeLabel.textContent = `${vol}%`;
@@ -2961,7 +3056,7 @@ async function runOnboarding({ replay = false } = {}) {
     title: "Sound check",
     body: `<div class="onboard-step">
         <div class="onboard-art amber">${ONBOARD_ICONS.sound}</div>
-        <p class="modal-text">Alerts are a soft chirp plus a voice prompt. They play over your music and navigation voice instead of stopping them. Play a test and set your phone or car volume so you can hear it.</p>
+        <p class="modal-text">Alerts are a loud beep plus a voice prompt. They turn your music down for a moment instead of stopping it. Play a test and set your phone or car volume so you can hear it.</p>
         <button type="button" class="btn" data-test-sound>▶ Play test alert</button>
         ${onboardDots(2, N)}
       </div>`,

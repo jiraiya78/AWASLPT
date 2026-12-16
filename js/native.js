@@ -17,10 +17,11 @@ const AppP = plugin("App");
 const Notes = plugin("LocalNotifications");
 const Geo = plugin("Geolocation");
 const Mini = plugin("MiniWindow"); // our own plugin: android/app/src/main/java/.../MiniWindowPlugin.java
+const Alert = plugin("AlertSound"); // our own plugin: .../AlertSoundPlugin.java
 
 /** What happened with GPS, for the help sheet (so problems can be reported). */
 export const nativeDiag = {
-  plugins: isNative ? ["BackgroundGeolocation", "Geolocation", "TextToSpeech", "App", "LocalNotifications", "MiniWindow"]
+  plugins: isNative ? ["BackgroundGeolocation", "Geolocation", "TextToSpeech", "App", "LocalNotifications", "MiniWindow", "AlertSound"]
     .filter((n) => Cap?.isPluginAvailable?.(n)) : [],
   permission: "unknown",
   watcher: "not started",
@@ -135,7 +136,23 @@ export function openNativeSettings() {
   BgGeo?.openSettings().catch(() => {});
 }
 
-/** System text-to-speech; does not take audio focus, so it plays over music and nav voice. */
+/** Loud alert beep: turns other audio down and raises media volume while it plays. */
+export function nativeBeep(volume01 = 1) {
+  if (!Alert) return false;
+  Alert.play({ volume: volume01 }).catch((err) => console.warn("Beep failed", err));
+  return true;
+}
+
+/** Same ducking and volume raise, for the spoken prompt. */
+export function nativeBoost(volume01, ms) {
+  Alert?.boost({ volume: volume01, ms }).catch(() => {});
+}
+
+export function nativeBeepStop() {
+  Alert?.stop().catch(() => {});
+}
+
+/** System text-to-speech (volume is handled by nativeBoost). */
 export function nativeSpeak(text, volume01 = 1) {
   if (!Tts) return false;
   Tts.speak({

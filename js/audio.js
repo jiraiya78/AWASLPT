@@ -4,11 +4,13 @@
  * short Web Audio chirps, and SpeechSynthesis for voice prompts.
  */
 
-import { isNative, nativeSpeak } from "./native.js";
+import { isNative, nativeSpeak, nativeBeep, nativeBoost, nativeBeepStop } from "./native.js";
 
 let sharedCtx = null;
 let chirpTimer = null;
 let alertActive = false;
+let voiceUntil = 0; // no beeps while the voice prompt is talking
+let output = null;
 
 function setAudioSessionTransient() {
   try {
@@ -48,46 +50,58 @@ function getCtx() {
   return sharedCtx;
 }
 
-/** Soft notification chirp — should duck, not kill, other players. */
-export function playAlertChirp(volume01 = 0.7) {
+/** Loud three-pulse beep — ducks, but doesn't stop, other players. */
+export function playAlertChirp(volume01 = 1) {
   if (volume01 <= 0) return;
+  // Android app: native sound that turns music down and works in the background
+  if (isNative && nativeBeep(volume01)) return;
   setAudioSessionTransient();
   try {
     const ctx = getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(880, now);
-    osc.frequency.exponentialRampToValueAtTime(660, now + 0.15);
-    const peak = Math.max(0.001, volume01 * 0.12);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peak, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.25);
+    if (!output || output.context !== ctx) {
+      output = ctx.createDynamicsCompressor(); // keeps full volume from crackling
+      output.connect(ctx.destination);
+    }
+    const peak = Math.max(0.001, Math.min(1, volume01));
+    // Square waves around 2 kHz cut through road noise and music
+    [1800, 2400, 1800].forEach((freq, i) => {
+      const t = now + i * 0.3;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.01);
+      gain.gain.setValueAtTime(peak, t + 0.2);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.23);
+      osc.connect(gain);
+      gain.connect(output);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    });
   } catch (err) {
     console.warn("Chirp failed", err);
   }
 }
 
 /**
- * Start repeating soft chirps. Interval is longer on purpose so Android
- * head units don't repeatedly grab AUDIOFOCUS and kill media apps (AOM, etc.).
+ * Start repeating beeps. The gap lets music come back between them.
  */
-export function startAlertLoop(volume01 = 0.7) {
+export function startAlertLoop(volume01 = 1) {
   if (alertActive) return;
   if (volume01 <= 0) return;
   alertActive = true;
   playAlertChirp(volume01);
   // 2.2s — less focus thrashing than sub-second loops
-  chirpTimer = setInterval(() => playAlertChirp(volume01), 2200);
+  chirpTimer = setInterval(() => {
+    if (Date.now() >= voiceUntil) playAlertChirp(volume01);
+  }, 2200);
 }
 
 export function stopAlertLoop() {
+  if (alertActive && isNative) nativeBeepStop();
   if (chirpTimer) {
     clearInterval(chirpTimer);
     chirpTimer = null;
@@ -103,6 +117,8 @@ export function isAlertLoopActive() {
 /** Spoken prompt via system TTS — usually mixes better than Web Audio on cars. */
 export function speak(text, volume01 = 1) {
   if (!text) return;
+  voiceUntil = Date.now() + 2500;
+  if (isNative) nativeBoost(volume01, 2500);
   // Android app: native TTS (the WebView has no speech, and it must work in the background)
   if (isNative && nativeSpeak(text, volume01)) return;
   if (!window.speechSynthesis) return;

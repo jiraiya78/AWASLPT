@@ -1166,3 +1166,8 @@ html:not(.native) .app-only { display: none !important; }
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Scroll through cameras */
+.cam-nav { display: flex; gap: 8px; margin-top: 8px; }
+.cam-nav .btn { flex: 1; min-height: 44px; font-weight: 700; }
+.cam-nav .btn.hidden { display: none; }
