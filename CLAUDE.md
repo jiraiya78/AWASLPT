@@ -11,12 +11,13 @@ Repo: github.com/jiraiya78/AWASLPT. Pushing to `main` deploys Pages and builds t
 - ‹ Prev / Next › buttons scroll cameras in driving order; "Back to live" or 12 s returns. A new alert takes the screen back.
 - Louder alert: full-scale three-pulse beep. Android: new `AlertSound` plugin ducks other audio and raises media volume to the slider value during the beep and voice, then restores it. Saved volume is reset to 100% once (unless muted).
 - Verified: Node simulation of passing in both directions (with and without route); browser with fake GPS fixes (pass, switch, prev/next).
-- **Not verified:** `AlertSoundPlugin.java` has not been compiled (no Android SDK on this PC; CI compiles it). Loudness not tested on a phone or car.
+- CI build 14 (Android app 1.1.14) compiled and published; Pages deployed.
+- **Not verified:** loudness and the Android alert sound on a phone or car.
 - Known limits: FM radio from the car's own head unit cannot be ducked by the phone. If the app is killed mid-beep, media volume stays raised.
 
 ## Todo
 
-- [ ] Check the Android CI build for v1.1.0
+- [x] Android CI build for v1.1.0
 - [ ] Road test on a phone: loudness over music (Bluetooth and phone speaker), passing a camera, U-turn
 - [x] Direction-aware next camera, 200 m switch
 - [x] Prev / Next camera buttons
