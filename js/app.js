@@ -2268,7 +2268,43 @@ async function startNativeTracking(onFix, onError) {
       }
     }
   }, 20000);
+
+  // Watchdog: if the background watcher goes quiet (screen off, minimized, Android throttling),
+  // ask for one-shot positions meanwhile and, if it stays silent, restart the watcher.
+  let busy = false;
+  let gapStart = 0;
+  const dog = setInterval(async () => {
+    if (state.watchId !== id) return clearInterval(dog);
+    const quiet = Date.now() - Math.max(state.lastFixAt || 0, startedAt);
+    if (quiet < 12000) {
+      gapStart = 0;
+      return;
+    }
+    if (!gapStart) {
+      gapStart = Date.now();
+      nativeDiag.gaps.push(`${new Date().toLocaleTimeString()} fixes stopped (${document.visibilityState})`);
+      if (nativeDiag.gaps.length > 8) nativeDiag.gaps.shift();
+    }
+    if (!busy) {
+      busy = true;
+      try {
+        const fix = await nativeCurrentPosition();
+        if (state.watchId === id) onFix(fix, fix.speed);
+      } catch (err) {
+        nativeDiag.lastError = `quiet ${Math.round(quiet / 1000)} s: ${err?.message || err}`;
+      }
+      busy = false;
+    }
+    if (quiet > 40000 && Date.now() - lastWatcherRestart > 90000) {
+      lastWatcherRestart = Date.now();
+      nativeDiag.gaps.push(`${new Date().toLocaleTimeString()} watcher restarted`);
+      stopTracking();
+      startTracking();
+    }
+  }, 5000);
 }
+
+let lastWatcherRestart = 0;
 
 function stopTracking() {
   if (state.watchId != null) {
@@ -3052,6 +3088,7 @@ function nativeDiagHtml(st) {
 watcher: ${escapeHtml(d.watcher)}
 fixes: ${d.fixes} · last fix: ${ago}
 last error: ${escapeHtml(d.lastError || "none")}
+gaps: ${escapeHtml(d.gaps.join(" | ") || "none")}
 plugins: ${escapeHtml(d.plugins.join(", ") || "none")}</pre></details>`;
 }
 

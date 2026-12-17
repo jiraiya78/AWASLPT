@@ -27,6 +27,7 @@ export const nativeDiag = {
   permission: "unknown",
   watcher: "not started",
   fixes: 0,
+  gaps: [], // times when location updates stopped / the watcher was restarted
   lastError: isNative && !Cap?.registerPlugin ? "Capacitor core not loaded (build problem)" : "",
 };
 

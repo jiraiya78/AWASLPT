@@ -5,6 +5,11 @@ Repo: github.com/jiraiya78/AWASLPT. Pushing to `main` deploys Pages and builds t
 
 ## Progress
 
+### 2026-12-17 — v1.3.2
+
+- Report: "GPS paused" in the floating window after minimizing, though the first APKs worked. Root cause **not found** (not reproduced). Added a watchdog in `startNativeTracking` (`js/app.js`): after 12 s without a fix it requests one-shot positions, after 40 s it restarts the watcher (at most every 90 s). Gaps are listed under "Details for support" (`nativeDiag.gaps`).
+- Suspects since the first APK: PiP window, AlertSound plugin, v1.3.0 background-location permission, v1.3.1 light map. Read the gaps log from a phone to narrow it down.
+
 ### 2026-12-17 — v1.3.1
 
 - Light map mode for slow phones / car head units: map and arrow update ~10×/s instead of 60, no zoom/fade animations, integer zoom steps, fewer tiles kept, canvas vectors, no backdrop blur, no looping marker animations, single cheap dark-tile filter. Default ON in the Android app and on weak devices (≤4 cores or ≤3 GB); Menu checkbox "Light map" (saved in localStorage `awas.lite`, reloads the page). Code: `LITE_MAP` in `js/app.js`, `#app.lite` rules at the end of `css/styles.css`.
