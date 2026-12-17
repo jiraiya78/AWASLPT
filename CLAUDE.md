@@ -5,6 +5,11 @@ Repo: github.com/jiraiya78/AWASLPT. Pushing to `main` deploys Pages and builds t
 
 ## Progress
 
+### 2026-12-17 — v1.3.1
+
+- Light map mode for slow phones / car head units: map and arrow update ~10×/s instead of 60, no zoom/fade animations, integer zoom steps, fewer tiles kept, canvas vectors, no backdrop blur, no looping marker animations, single cheap dark-tile filter. Default ON in the Android app and on weak devices (≤4 cores or ≤3 GB); Menu checkbox "Light map" (saved in localStorage `awas.lite`, reloads the page). Code: `LITE_MAP` in `js/app.js`, `#app.lite` rules at the end of `css/styles.css`.
+- Verified in a browser (class applied, animations off, no console errors); **not** timed on a real low-end device.
+
 ### 2026-12-17 — v1.3.0
 
 - Fix: the app never asked for "Allow all the time" location (only "while using"), so alerts could stop with the screen off or Waze in front. Now `ACCESS_BACKGROUND_LOCATION` is in the manifest and a new `BackgroundLocation` plugin (`BackgroundLocationPlugin.java`) requests it. Android 11+ sends the user to Settings, so a sheet explains the steps first (`askAllTheTime` in `js/app.js`): shown at the end of first-run onboarding, and once tracking starts for existing users; asked at most 3 times (meta `bgAsks`).
@@ -29,6 +34,7 @@ Repo: github.com/jiraiya78/AWASLPT. Pushing to `main` deploys Pages and builds t
 
 ## Todo
 
+- [ ] Test light map on the car Android (smoothness; turn off in Menu if too choppy)
 - [ ] Road test v1.3.0 "Allow all the time" prompt on a phone
 - [x] Android CI build for v1.1.0
 - [ ] Road test on a phone: loudness over music (Bluetooth and phone speaker), passing a camera, U-turn

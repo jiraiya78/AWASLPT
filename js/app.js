@@ -437,14 +437,33 @@ function destIcon() {
   });
 }
 
+/** Light map: fewer redraws, no animations or blur. Default on in the Android app and on weak devices. */
+const LITE_MAP = (() => {
+  try {
+    const v = localStorage.getItem("awas.lite");
+    if (v != null) return v === "1";
+  } catch {
+    /* ignore */
+  }
+  return isNative || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3;
+})();
+
 function initMap() {
+  el.app.classList.toggle("lite", LITE_MAP);
   state.rotateSupported = typeof L.Map.prototype.setBearing === "function";
   const mapOpts = {
     zoomControl: false,
     attributionControl: true,
-    zoomSnap: 0.25,
-    zoomDelta: 0.5,
+    zoomSnap: LITE_MAP ? 1 : 0.25,
+    zoomDelta: LITE_MAP ? 1 : 0.5,
   };
+  if (LITE_MAP) {
+    mapOpts.zoomAnimation = false;
+    mapOpts.fadeAnimation = false;
+    mapOpts.markerZoomAnimation = false;
+    mapOpts.inertia = false;
+    mapOpts.preferCanvas = true;
+  }
   if (state.rotateSupported) {
     mapOpts.rotate = true;
     mapOpts.bearing = 0;
@@ -456,6 +475,7 @@ function initMap() {
 
   L.tileLayer(TILE_URL, {
     maxZoom: 19,
+    ...(LITE_MAP ? { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 1 } : {}),
     attribution:
       '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(state.map);
@@ -1302,7 +1322,8 @@ function startOrientationLoop() {
 
   const tick = (now) => {
     state.orientRaf = requestAnimationFrame(tick);
-    const dt = Math.min(0.05, Math.max(0.001, (now - state.lastOrientTs) / 1000));
+    if (LITE_MAP && now - state.lastOrientTs < 100) return; // light map: ~10 updates a second
+    const dt = Math.min(LITE_MAP ? 0.25 : 0.05, Math.max(0.001, (now - state.lastOrientTs) / 1000));
     state.lastOrientTs = now;
 
     // Smooth travel heading
@@ -2669,6 +2690,17 @@ function wireUi() {
     updateHud();
   });
 
+  const liteBox = document.getElementById("liteMap");
+  liteBox.checked = LITE_MAP;
+  liteBox.addEventListener("change", () => {
+    try {
+      localStorage.setItem("awas.lite", liteBox.checked ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    toast("Restarting the map…");
+    setTimeout(() => location.reload(), 600);
+  });
   el.mapTheme.addEventListener("change", () => {
     state.mapTheme = el.mapTheme.value;
     setMeta("mapTheme", state.mapTheme);

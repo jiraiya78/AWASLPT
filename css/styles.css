@@ -1171,3 +1171,10 @@ html:not(.native) .app-only { display: none !important; }
 .cam-nav { display: flex; gap: 8px; margin-top: 8px; }
 .cam-nav .btn { flex: 1; min-height: 44px; font-weight: 700; }
 .cam-nav .btn.hidden { display: none; }
+
+/* ---------- Light map mode (slow phones / car screens): no blur, no looping animation, cheap dark tiles ---------- */
+#app.lite * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+#app.lite .leaflet-pane * { animation: none !important; }
+#app.lite.map-dark .leaflet-tile-pane { filter: brightness(0.55); }
+#app.lite .user-nav { filter: none; }
+#app.lite .leaflet-tile { image-rendering: auto; }
