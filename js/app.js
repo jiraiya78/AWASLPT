@@ -49,6 +49,8 @@ import {
   startNativeWatch,
   stopNativeWatch,
   openNativeSettings,
+  backgroundLocationGranted,
+  requestBackgroundLocation,
   nativeMinimize,
   nativeNotify,
   nativeNotifyPermission,
@@ -2226,6 +2228,8 @@ async function startNativeTracking(onFix, onError) {
   }
   state.watchId = id;
   nativeDiag.watcher = id ? "running" : "no id";
+  // Existing users (first-run onboarding asks by itself): ask for "all the time" once tracking runs
+  getMeta("onboarded", false).then((done) => done && askAllTheTime(0));
 
   // Watcher silent after 20 s (indoors, slow first fix): try a one-shot position so the user sees something
   const startedAt = Date.now();
@@ -3171,6 +3175,32 @@ async function runOnboarding({ replay = false } = {}) {
 }
 
 /**
+ * Android: ask for "Allow all the time" location, so alerts work with the screen off or another app open.
+ * Asked at most 3 times (then the user can still change it in Settings).
+ */
+async function askAllTheTime(N = 4) {
+  if (!isNative || (await backgroundLocationGranted())) return;
+  const asks = (await getMeta("bgAsks", 0)) || 0;
+  if (asks >= 3) return;
+  await setMeta("bgAsks", asks + 1);
+  const c = await showSheet({
+    title: "Allow location all the time",
+    body: `<div class="onboard-step">
+        <div class="onboard-art">${ONBOARD_ICONS.pin}</div>
+        <p class="modal-text">To warn you while Waze or Google Maps is on screen, or the phone is locked, AWAS Alert needs location <strong>"Allow all the time"</strong>.</p>
+        <p class="modal-text">Tap <strong>Open settings</strong>, choose <strong>Location</strong>, then <strong>Allow all the time</strong>. Your position never leaves the phone.</p>
+        ${N ? onboardDots(1, N) : ""}
+      </div>`,
+    actions: [
+      { label: "Not now", value: "later", kind: "ghost" },
+      { label: "Open settings", value: "allow", kind: "primary" },
+    ],
+    dismissValue: "later",
+  });
+  if (c === "allow") await requestBackgroundLocation();
+}
+
+/**
  * Android app: keep helping until location is really usable (permission, precise, Location switch).
  * @returns {Promise<boolean>} true to start tracking
  */
@@ -3178,7 +3208,10 @@ async function nativeLocationOnboarding(N) {
   for (let guard = 0; guard < 12; guard++) {
     let st = await locationStatus();
     if (st.state === "prompt") st = await requestLocation(); // Android's own dialog
-    if (st.state === "granted") return true;
+    if (st.state === "granted") {
+      await askAllTheTime(N);
+      return true;
+    }
     const actions =
       st.state === "approximate"
         ? [

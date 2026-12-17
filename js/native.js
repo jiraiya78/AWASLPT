@@ -18,10 +18,11 @@ const Notes = plugin("LocalNotifications");
 const Geo = plugin("Geolocation");
 const Mini = plugin("MiniWindow"); // our own plugin: android/app/src/main/java/.../MiniWindowPlugin.java
 const Alert = plugin("AlertSound"); // our own plugin: .../AlertSoundPlugin.java
+const BgLoc = plugin("BackgroundLocation"); // our own plugin: .../BackgroundLocationPlugin.java
 
 /** What happened with GPS, for the help sheet (so problems can be reported). */
 export const nativeDiag = {
-  plugins: isNative ? ["BackgroundGeolocation", "Geolocation", "TextToSpeech", "App", "LocalNotifications", "MiniWindow", "AlertSound"]
+  plugins: isNative ? ["BackgroundGeolocation", "Geolocation", "TextToSpeech", "App", "LocalNotifications", "MiniWindow", "AlertSound", "BackgroundLocation"]
     .filter((n) => Cap?.isPluginAvailable?.(n)) : [],
   permission: "unknown",
   watcher: "not started",
@@ -70,6 +71,27 @@ export async function requestLocation() {
     const res = classifyError(err);
     nativeDiag.permission = res.state;
     return res;
+  }
+}
+
+/** "Allow all the time" location: needed so alerts keep coming with the screen off or another app in front. */
+export async function backgroundLocationGranted() {
+  if (!BgLoc) return true;
+  try {
+    return !!(await BgLoc.check()).granted;
+  } catch {
+    return true; // unknown: don't nag
+  }
+}
+
+/** Android 10: system dialog. Android 11+: opens the app's location page in Settings. */
+export async function requestBackgroundLocation() {
+  if (!BgLoc) return true;
+  try {
+    return !!(await BgLoc.request()).granted;
+  } catch (err) {
+    nativeDiag.lastError = `background location: ${err?.message || err}`;
+    return false;
   }
 }
 

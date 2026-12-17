@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(MiniWindowPlugin.class);
         registerPlugin(AlertSoundPlugin.class);
+        registerPlugin(BackgroundLocationPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }
